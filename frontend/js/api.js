@@ -1,0 +1,82 @@
+// Capa de acceso a la API REST del backend Django. Sustituye las lecturas/escrituras
+// directas a localStorage que tenía la versión original de la app.
+
+async function apiFetch(path, options = {}) {
+  const base = getServerBaseUrl();
+  const url = `${base}${path}`;
+
+  const fetchOptions = { ...options };
+  // Si el body es FormData, dejamos que el navegador fije el Content-Type
+  // (incluye el boundary multipart); si no, mandamos JSON explícito.
+  if (fetchOptions.body && !(fetchOptions.body instanceof FormData)) {
+    fetchOptions.headers = { 'Content-Type': 'application/json', ...(fetchOptions.headers || {}) };
+    if (typeof fetchOptions.body !== 'string') {
+      fetchOptions.body = JSON.stringify(fetchOptions.body);
+    }
+  }
+
+  let response;
+  try {
+    response = await fetch(url, fetchOptions);
+  } catch (networkError) {
+    throw new Error(`No se pudo conectar con el servidor (${base || 'sin configurar'}). Verifica que estés en la misma red WiFi y que el servidor esté encendido.`);
+  }
+
+  if (!response.ok) {
+    let detail = `Error ${response.status}`;
+    try {
+      const errJson = await response.json();
+      detail = errJson.detail || JSON.stringify(errJson);
+    } catch (e) { /* respuesta sin cuerpo JSON */ }
+    throw new Error(detail);
+  }
+
+  if (response.status === 204) return null;
+  return response.json();
+}
+
+function fetchOrders() {
+  return apiFetch('/api/orders/');
+}
+
+function createOrder(formData) {
+  return apiFetch('/api/orders/', { method: 'POST', body: formData });
+}
+
+function updateOrderStatusApi(orderId, status) {
+  return apiFetch(`/api/orders/${orderId}/`, { method: 'PATCH', body: { status } });
+}
+
+function deleteOrderApi(orderId) {
+  return apiFetch(`/api/orders/${orderId}/`, { method: 'DELETE' });
+}
+
+function fetchQuotes() {
+  return apiFetch('/api/quotes/');
+}
+
+function createQuote(payload) {
+  return apiFetch('/api/quotes/', { method: 'POST', body: payload });
+}
+
+function deleteQuoteApi(quoteId) {
+  return apiFetch(`/api/quotes/${quoteId}/`, { method: 'DELETE' });
+}
+
+function fetchStats(range) {
+  return apiFetch(`/api/stats/?range=${range}`);
+}
+
+function getCsvExportUrl() {
+  return `${getServerBaseUrl()}/api/export/csv/`;
+}
+
+function getBackupExportUrl() {
+  return `${getServerBaseUrl()}/api/backup/export/`;
+}
+
+async function importBackupFile(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  return apiFetch('/api/backup/import/', { method: 'POST', body: formData });
+}

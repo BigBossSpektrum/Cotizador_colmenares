@@ -1,0 +1,8 @@
+{
+  "appId": "com.colmenares.inrepair",
+  "appName": "InRepair Tech",
+  "webDir": "frontend",
+  "server": {
+    "androidScheme": "http"
+  }
+}

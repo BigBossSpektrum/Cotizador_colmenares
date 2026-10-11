@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>InRepair Tech - Servicio Técnico Especializado</title>
+
+  <!-- iOS / PWA Mobile Meta Tags -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="InRepair Tech">
+  <meta name="theme-color" content="#1C4773">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brandBlue: '#1C4773',
+            brandOrange: '#F27521',
+            brandLightBg: '#F8FAFC'
+          },
+          fontFamily: {
+            sans: ['Montserrat', 'system-ui', 'sans-serif']
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Google Fonts: Montserrat -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <!-- html2pdf.js para exportar PDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+  <style>
+    body {
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      background-color: #F1F5F9;
+    }
+
+    .safe-area-bottom {
+      padding-bottom: env(safe-area-inset-bottom, 20px);
+    }
+
+    @media print {
+      body * {
+        visibility: hidden !important;
+      }
+
+      #printable-area,
+      #printable-area * {
+        visibility: visible !important;
+      }
+
+      #printable-area {
+        position: absolute !important;
+        left: 0 !important;
+        top: 0 !important;
+        width: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+
+      #pdf-modal {
+        background: transparent !important;
+        position: static !important;
+        display: block !important;
+      }
+    }
+  </style>
+</head>
+
+<body class="font-sans text-slate-800 antialiased h-screen flex flex-col justify-between overflow-hidden">
+
+  <!-- HEADER / BARRA SUPERIOR -->
+  <header class="bg-white border-b border-slate-200 px-4 py-3 shadow-sm flex items-center justify-between shrink-0">
+    <div class="flex items-center gap-3">
+      <div class="h-10 flex items-center">
+        <!-- Logotipo Vectorial InRepair Tech -->
+        <svg class="h-10 w-auto" viewBox="0 0 500 150" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <g transform="translate(10, 10)">
+            <path d="M 60 5 L 110 30 L 110 85 C 110 115 60 135 60 135 C 60 135 10 115 10 85 L 10 30 Z" stroke="#1C4773" stroke-width="8" stroke-linejoin="round" fill="none" />
+            <path d="M 30 35 L 55 35 M 30 50 L 45 50 M 30 65 L 40 65 M 30 80 L 50 80" stroke="#1C4773" stroke-width="4" stroke-linecap="round" />
+            <circle cx="55" cy="35" r="4" fill="#1C4773" />
+            <circle cx="45" cy="50" r="4" fill="#1C4773" />
+            <circle cx="40" cy="65" r="4" fill="#1C4773" />
+            <circle cx="50" cy="80" r="4" fill="#1C4773" />
+            <path d="M 90 40 L 75 55 M 90 55 L 80 65 M 90 70 L 70 90" stroke="#1C4773" stroke-width="4" stroke-linecap="round" />
+            <circle cx="75" cy="55" r="4" fill="#1C4773" />
+            <circle cx="80" cy="65" r="4" fill="#1C4773" />
+            <path d="M 35 65 L 60 90 L 95 45" stroke="#1C4773" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="60" cy="68" r="12" fill="#F27521" />
+            <path d="M 54 68 L 58 72 L 66 64" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+          </g>
+          <text x="145" y="92" font-family="'Montserrat', sans-serif" font-weight="900" font-size="52" fill="#F27521">InRepair</text>
+          <text x="365" y="92" font-family="'Montserrat', sans-serif" font-weight="900" font-size="52" fill="#1C4773">Tech</text>
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-xs font-bold text-slate-400 uppercase tracking-wider">Servicio Técnico Especializado</h1>
+        <p class="text-[11px] font-semibold text-slate-600">
+          <i class="fa-solid fa-location-dot text-brandOrange mr-1"></i>Cra 15 # 78-33 Unilago lc 2-254 Almacolor
+        </p>
+      </div>
+    </div>
+    <div class="text-right flex items-center gap-2">
+      <button type="button" onclick="openServerConfigModal()" title="Configurar conexión al servidor" class="bg-slate-100 text-brandBlue px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 border border-slate-200 hover:bg-slate-200">
+        <i class="fa-solid fa-wifi text-brandOrange"></i>
+        <span id="server-status-badge" class="hidden sm:inline text-[11px]">Servidor</span>
+      </button>
+      <a href="tel:3505765007" class="bg-slate-100 text-brandBlue px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 border border-slate-200 hover:bg-slate-200">
+        <i class="fa-solid fa-phone text-brandOrange"></i>
+        <span>350 576 5007</span>
+      </a>
+    </div>
+  </header>
+
+  <!-- CONTENEDOR PRINCIPAL -->
+  <main class="flex-1 overflow-y-auto p-4 max-w-2xl mx-auto w-full">
+
+    <!-- PESTAÑA 1: NUEVA ORDEN DE SERVICIO -->
+    <section id="tab-nueva-orden" class="space-y-4">
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+        <div class="flex justify-between items-center mb-4 pb-2 border-b border-slate-100">
+          <h2 class="text-base font-extrabold text-brandBlue flex items-center gap-2">
+            <i class="fa-solid fa-file-circle-plus text-brandOrange"></i> Ingreso de Orden
+          </h2>
+          <span id="order-id-badge" class="bg-amber-100 text-amber-800 text-xs font-bold px-2.5 py-1 rounded-full">Orden #---</span>
+        </div>
+
+        <form id="repair-form" onsubmit="handleFormSubmit(event)" class="space-y-4">
+          <!-- DATOS DEL CLIENTE -->
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-3">
+            <h3 class="text-xs font-extrabold text-brandBlue uppercase tracking-wider flex items-center gap-1.5">
+              <i class="fa-solid fa-user text-brandOrange"></i> Datos del Cliente
+            </h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Nombres *</label>
+                <input type="text" id="client-first-name" required placeholder="Ej. Carlos" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Apellidos *</label>
+                <input type="text" id="client-last-name" required placeholder="Ej. Mendoza" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Documento / NIT</label>
+                <input type="text" id="client-doc" placeholder="Ej. 1018234567 / 900123456-1" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Número de Teléfono / WhatsApp *</label>
+                <input type="tel" id="client-phone" required placeholder="Ej. 3124567890" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+              </div>
+            </div>
+          </div>
+
+          <!-- LISTA DE EQUIPOS EN LA ORDEN -->
+          <div class="space-y-3">
+            <div class="flex justify-between items-center">
+              <h3 class="text-xs font-extrabold text-brandBlue uppercase tracking-wider flex items-center gap-1.5">
+                <i class="fa-solid fa-laptop-medical text-brandOrange"></i> Equipos a Ingresar
+              </h3>
+              <button type="button" onclick="addDeviceBlock()" class="bg-brandOrange text-white px-3 py-1.5 rounded-xl text-xs font-bold hover:bg-orange-600 transition flex items-center gap-1 shadow-sm">
+                <i class="fa-solid fa-plus"></i> Agregar Otro Equipo
+              </button>
+            </div>
+
+            <div id="devices-container" class="space-y-3">
+              <!-- Se agregan dinámicamente bloques de equipos aquí -->
+            </div>
+          </div>
+
+          <!-- TOTALES Y ABONOS -->
+          <div class="grid grid-cols-2 gap-3 bg-slate-100 p-3 rounded-xl border border-slate-200">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Presupuesto Total ($ COP)</label>
+              <input type="number" id="cost-total" min="0" placeholder="0" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl font-bold text-brandBlue focus:outline-none focus:ring-2 focus:ring-brandOrange">
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Abono Inicial (Bre-B / Transf.)</label>
+              <input type="number" id="cost-advance" min="0" placeholder="0" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl font-bold text-emerald-600 focus:outline-none focus:ring-2 focus:ring-brandOrange">
+            </div>
+          </div>
+
+          <!-- FIRMA DIGITAL TÁCTIL DEL CLIENTE -->
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+            <div class="flex justify-between items-center">
+              <label class="block text-xs font-extrabold text-brandBlue uppercase tracking-wider">
+                <i class="fa-solid fa-pen-nib text-brandOrange mr-1"></i> Firma Digital del Cliente
+              </label>
+              <button type="button" onclick="clearSignature()" class="text-[10px] bg-slate-200 text-slate-700 font-bold px-2 py-1 rounded hover:bg-slate-300">
+                <i class="fa-solid fa-eraser mr-1"></i>Limpiar Firma
+              </button>
+            </div>
+            <div class="border-2 border-dashed border-slate-300 rounded-xl bg-white overflow-hidden">
+              <canvas id="signature-pad" class="w-full h-28 touch-none cursor-crosshair"></canvas>
+            </div>
+            <p class="text-[10px] text-slate-400 italic text-center">Firme con el dedo o puntero en el recuadro superior.</p>
+          </div>
+
+          <!-- TÉRMINOS Y CONDICIONES -->
+          <div class="bg-slate-50 border border-slate-200 p-3 rounded-xl text-[11px] text-slate-600 space-y-1">
+            <span class="font-bold text-slate-700 block uppercase">
+              <i class="fa-solid fa-file-contract text-brandOrange mr-1"></i> Términos y Condiciones Legales:
+            </span>
+            <ol class="list-decimal list-inside space-y-0.5 text-[10px] pl-1">
+              <li>No garantizamos recuperación de software ni datos en los equipos. Es responsabilidad exclusiva del cliente haber realizado copia de seguridad previa.</li>
+              <li><strong>No se otorga garantía si el equipo presenta golpes, fisuras, humedad posterior o manipulación indebida</strong> de los sellos de seguridad instalados.</li>
+              <li>InRepair Tech no se hace responsable por equipos no reclamados después de noventa (90) días calendario contados a partir de la notificación de finalización del trabajo (Ley comercial de abandono).</li>
+              <li>Los costos de fletes, mensajería y traslados por concepto de garantías correrán exclusivamente por cuenta del cliente.</li>
+              <li>El tiempo estimado estándar para diagnósticos complejos o respuestas técnicas formales es de dos (2) días hábiles.</li>
+              <li>Al firmar y/o recibir este comprobante, el cliente acepta y ratifica en su totalidad los términos, estado de ingreso y valores aquí estipulados.</li>
+            </ol>
+          </div>
+
+          <!-- BOTÓN GUARDAR Y ENVIAR -->
+          <div class="pt-2 flex gap-2">
+            <button type="submit" id="order-submit-btn" class="flex-1 bg-brandBlue text-white py-3 rounded-xl font-bold text-sm shadow-md hover:bg-slate-800 transition active:scale-98 flex items-center justify-center gap-2">
+              <i class="fa-solid fa-floppy-disk"></i> Guardar, Enviar por WhatsApp / PDF
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- PESTAÑA 2: COTIZACIÓN -->
+    <section id="tab-cotizacion" class="space-y-4 hidden">
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+        <div class="flex justify-between items-center pb-2 border-b border-slate-100">
+          <h2 class="text-base font-extrabold text-brandBlue flex items-center gap-2">
+            <i class="fa-solid fa-calculator text-brandOrange"></i> Generar Cotización
+          </h2>
+          <span id="quote-id-badge" class="bg-indigo-100 text-indigo-800 text-xs font-bold px-2.5 py-1 rounded-full">Cotización #---</span>
+        </div>
+
+        <form id="quote-form" onsubmit="handleQuoteSubmit(event)" class="space-y-4">
+          <!-- DATOS DEL CLIENTE -->
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-3">
+            <h3 class="text-xs font-extrabold text-brandBlue uppercase tracking-wider flex items-center gap-1.5">
+              <i class="fa-solid fa-user text-brandOrange"></i> Datos del Cliente
+            </h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Nombres / Empresa *</label>
+                <input type="text" id="quote-client-name" required placeholder="Ej. Juan Pérez / Tech SAS" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Documento / NIT</label>
+                <input type="text" id="quote-client-doc" placeholder="Ej. 1018234567 / 900123456-1" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Teléfono / WhatsApp *</label>
+              <input type="tel" id="quote-client-phone" required placeholder="Ej. 3101234567" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+            </div>
+          </div>
+
+          <!-- DÍAS DE VALIDEZ -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Días de Validez de Oferta</label>
+              <input type="number" id="quote-validity" min="1" value="8" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Tiempo Estimado de Entrega</label>
+              <input type="text" id="quote-delivery-time" placeholder="Ej. 24 a 48 Horas Hábiles" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+            </div>
+          </div>
+
+          <!-- ÍTEMS / SERVICIOS DE LA COTIZACIÓN -->
+          <div class="space-y-3">
+            <div class="flex justify-between items-center">
+              <h3 class="text-xs font-extrabold text-brandBlue uppercase tracking-wider flex items-center gap-1.5">
+                <i class="fa-solid fa-list text-brandOrange"></i> Ítems / Repuestos / Servicios
+              </h3>
+              <button type="button" onclick="addQuoteItemBlock()" class="bg-brandOrange text-white px-3 py-1.5 rounded-xl text-xs font-bold hover:bg-orange-600 transition flex items-center gap-1 shadow-sm">
+                <i class="fa-solid fa-plus"></i> Agregar Ítem
+              </button>
+            </div>
+
+            <div id="quote-items-container" class="space-y-3">
+              <!-- Se agregan dinámicamente los items de cotización -->
+            </div>
+          </div>
+
+          <!-- TOTAL DE LA COTIZACIÓN -->
+          <div class="bg-slate-100 p-3 rounded-xl border border-slate-200 flex items-center justify-between">
+            <span class="text-xs font-extrabold text-slate-700 uppercase">Total Cotizado ($ COP):</span>
+            <span id="quote-total-display" class="text-lg font-black text-brandBlue">$0 COP</span>
+          </div>
+
+          <!-- NOTAS / OBSERVACIONES -->
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Notas u Observaciones Adicionales</label>
+            <textarea id="quote-notes" rows="2" placeholder="Ej. Incluye repuestos originales, instalación e IVA. Garantía de 3 meses." class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange"></textarea>
+          </div>
+
+          <button type="submit" id="quote-submit-btn" class="w-full bg-brandBlue text-white py-3 rounded-xl font-bold text-sm shadow-md hover:bg-slate-800 transition active:scale-98 flex items-center justify-center gap-2">
+            <i class="fa-solid fa-calculator"></i> Guardar, Enviar Cotización por WhatsApp / PDF
+          </button>
+        </form>
+      </div>
+
+      <!-- LISTA DE COTIZACIONES PREVIAS -->
+      <div class="bg-white p-3 rounded-2xl shadow-sm border border-slate-200 space-y-2">
+        <h3 class="text-xs font-extrabold text-brandBlue uppercase tracking-wider mb-2 flex items-center gap-1.5">
+          <i class="fa-solid fa-folder-open text-brandOrange"></i> Historial de Cotizaciones
+        </h3>
+        <div id="quotes-list" class="space-y-2"></div>
+      </div>
+    </section>
+
+    <!-- PESTAÑA 3: LISTADO DE EQUIPOS EN TALLER -->
+    <section id="tab-historial" class="space-y-3 hidden">
+      <div class="bg-white p-3 rounded-2xl shadow-sm border border-slate-200 space-y-2">
+        <div class="relative">
+          <i class="fa-solid fa-magnifying-glass absolute left-3 top-3 text-slate-400 text-sm"></i>
+          <input type="text" id="search-input" onkeyup="renderOrders()" placeholder="Buscar por cliente, documento, orden o equipo..." class="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+        </div>
+        <div class="flex gap-1.5 overflow-x-auto pb-1 text-xs">
+          <button onclick="setFilter('Todos', this)" class="filter-btn active bg-brandBlue text-white px-3 py-1.5 rounded-lg font-bold">Todos</button>
+          <button onclick="setFilter('Recibido', this)" class="filter-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg font-bold">Recibidos</button>
+          <button onclick="setFilter('En Reparación', this)" class="filter-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg font-bold">En Proceso</button>
+          <button onclick="setFilter('Listo', this)" class="filter-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg font-bold">Listos</button>
+          <button onclick="setFilter('Entregado', this)" class="filter-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg font-bold">Entregados</button>
+        </div>
+      </div>
+      <div id="orders-list" class="space-y-3"></div>
+    </section>
+
+    <!-- PESTAÑA 4: RESUMEN, CONTABILIDAD, CAJA DIARIA Y COPIA DE SEGURIDAD -->
+    <section id="tab-resumen" class="space-y-4 hidden">
+      <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 text-center">
+        <h3 class="font-extrabold text-brandBlue text-lg">InRepair Tech</h3>
+        <p class="text-xs text-slate-500 font-semibold mt-1">
+          <i class="fa-solid fa-location-dot text-brandOrange"></i> Cra 15 # 78-33 Unilago lc 2-254 Almacolor
+        </p>
+        <p class="text-xs text-slate-500 font-semibold">
+          <i class="fa-solid fa-phone text-brandOrange"></i> WhatsApp / PBX: (+57) 350 576 5007
+        </p>
+        <p class="text-xs text-slate-500 font-semibold">
+          <i class="fa-solid fa-envelope text-brandBlue"></i> inrepaircorp@gmail.com
+        </p>
+
+        <!-- FILTRO DE RANGO DE FECHA Y BALANCE DE CAJA -->
+        <div class="mt-4 pt-4 border-t border-slate-100 space-y-3">
+          <div class="flex justify-between items-center">
+            <span class="text-xs font-bold text-brandBlue uppercase tracking-wider flex items-center gap-1">
+              <i class="fa-solid fa-cash-register text-brandOrange"></i> Balance de Caja
+            </span>
+            <select id="date-range-filter" onchange="updateStats()" class="text-xs bg-slate-100 border border-slate-300 rounded-lg px-2.5 py-1 font-bold text-slate-700 focus:outline-none">
+              <option value="today">Hoy</option>
+              <option value="week">Esta Semana</option>
+              <option value="month">Este Mes</option>
+              <option value="all" selected>Histórico Completo</option>
+            </select>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 text-left">
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+              <span class="text-[9px] text-slate-500 block font-bold uppercase">Total Facturado</span>
+              <span id="stat-billed" class="text-xs font-extrabold text-brandBlue">$0</span>
+            </div>
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+              <span class="text-[9px] text-slate-500 block font-bold uppercase">Recaudado (Abonos)</span>
+              <span id="stat-collected" class="text-xs font-extrabold text-emerald-600">$0</span>
+            </div>
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+              <span class="text-[9px] text-slate-500 block font-bold uppercase">Por Cobrar</span>
+              <span id="stat-pending-money" class="text-xs font-extrabold text-brandOrange">$0</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 text-left pt-1">
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+              <span class="text-[10px] text-slate-500 block font-bold">Órdenes</span>
+              <span id="stat-total" class="text-lg font-extrabold text-brandBlue">0</span>
+            </div>
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+              <span class="text-[10px] text-slate-500 block font-bold">Pendientes</span>
+              <span id="stat-pending" class="text-lg font-extrabold text-brandOrange">0</span>
+            </div>
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+              <span class="text-[10px] text-slate-500 block font-bold">Cotizaciones</span>
+              <span id="stat-quotes" class="text-lg font-extrabold text-indigo-600">0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CONEXIÓN AL SERVIDOR -->
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-2">
+        <h4 class="font-extrabold text-brandBlue text-sm flex items-center gap-2">
+          <i class="fa-solid fa-wifi text-brandOrange"></i> Conexión al Servidor (Red WiFi del Taller)
+        </h4>
+        <p class="text-xs text-slate-500">Esta app y el computador del taller deben estar conectados a la misma red WiFi. Todos los dispositivos ven la misma base de datos.</p>
+        <p class="text-xs font-bold text-slate-700">Servidor actual: <span id="server-url-display" class="text-brandBlue font-mono">--</span></p>
+        <button type="button" onclick="openServerConfigModal()" class="w-full bg-slate-100 text-brandBlue border border-slate-300 py-2 rounded-xl font-bold text-xs hover:bg-slate-200 flex items-center justify-center gap-2">
+          <i class="fa-solid fa-gear"></i> Cambiar IP del Servidor
+        </button>
+      </div>
+
+      <!-- REPORTES EXCEL Y RESPALDO JSON -->
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-3">
+        <h4 class="font-extrabold text-brandBlue text-sm flex items-center gap-2">
+          <i class="fa-solid fa-file-excel text-emerald-600"></i> Exportar Contabilidad (Excel / CSV)
+        </h4>
+        <p class="text-xs text-slate-500">Descarga un archivo compatible con Excel para llevar el control contable de ventas, abonos y saldos pendientes.</p>
+        <button type="button" onclick="exportToCSV()" class="w-full bg-emerald-600 text-white py-2.5 rounded-xl font-bold text-xs shadow hover:bg-emerald-700 flex items-center justify-center gap-2">
+          <i class="fa-solid fa-file-csv text-base"></i> Descargar Reporte Contable (.CSV)
+        </button>
+
+        <hr class="border-slate-200 my-2">
+
+        <h4 class="font-extrabold text-brandBlue text-sm flex items-center gap-2">
+          <i class="fa-solid fa-shield-halved text-brandOrange"></i> Copia de Seguridad Base de Datos
+        </h4>
+        <p class="text-xs text-slate-500">Guarda un respaldo completo del servidor para proteger la información del taller.</p>
+        <div class="grid grid-cols-1 gap-2 pt-1">
+          <button type="button" onclick="exportBackup()" class="w-full bg-slate-100 text-brandBlue border border-slate-300 py-2.5 rounded-xl font-bold text-xs hover:bg-slate-200 flex items-center justify-center gap-2">
+            <i class="fa-solid fa-download text-brandOrange"></i> Guardar Copia (Exportar JSON)
+          </button>
+          <label class="w-full bg-slate-100 text-slate-700 border border-slate-300 py-2.5 rounded-xl font-bold text-xs hover:bg-slate-200 flex items-center justify-center gap-2 cursor-pointer text-center">
+            <i class="fa-solid fa-upload text-brandBlue"></i> Restaurar Copia (Importar JSON)
+            <input type="file" id="import-file" accept=".json" onchange="importBackup(event)" class="hidden">
+          </label>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- COMPROBANTE OFICIAL PARA IMPRESIÓN Y PDF (MODAL COMPARTIDO CARTA A4) -->
+  <div id="pdf-modal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3">
+    <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div class="bg-brandBlue text-white p-3 px-4 flex justify-between items-center shrink-0">
+        <span class="font-bold text-sm flex items-center gap-2" id="modal-header-title">
+          <i class="fa-solid fa-file-invoice text-brandOrange"></i> Comprobante Oficial
+        </span>
+        <button type="button" onclick="closePdfModal()" class="text-slate-300 hover:text-white text-lg">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- ÁREA IMPRIMIBLE / PDF OFICIAL CARTA -->
+      <div class="p-4 sm:p-6 overflow-y-auto flex-1 bg-white" id="printable-area">
+        <div class="space-y-4 text-xs font-sans text-slate-800">
+          <!-- ENCABEZADO INSTITUCIONAL -->
+          <div class="flex items-start justify-between border-b pb-3 border-slate-200 gap-2">
+            <div class="flex items-start gap-2.5">
+              <img id="pdf-logo-img" class="h-12 w-auto object-contain shrink-0" alt="InRepair Tech Logo" />
+              <div>
+                <h3 class="font-extrabold text-brandBlue text-sm leading-tight">InRepair Tech</h3>
+                <p class="text-[9px] font-bold text-slate-700 uppercase tracking-tight mt-0.5">SERVICIO TÉCNICO ESPECIALIZADO - HARDWARE &amp; SOFTWARE</p>
+                <p class="text-[9px] text-slate-600 leading-tight mt-1">Cra 15 # 78-33 Unilago lc 2-254 Almacolor - Bogotá, Colombia</p>
+                <p class="text-[9px] text-slate-600 leading-tight">WhatsApp / PBX: (+57) 350 576 5007 | Correo: inrepaircorp@gmail.com</p>
+              </div>
+            </div>
+
+            <!-- RECUADRO DE DOCUMENTO Y FECHA -->
+            <div class="text-right shrink-0">
+              <div id="pdf-badge-type" class="bg-brandBlue text-white px-2.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wide inline-block">
+                COMPROBANTE DE RECEPCIÓN
+              </div>
+              <div class="text-base font-extrabold text-brandOrange tracking-tight mt-0.5" id="pdf-doc-number-container">
+                <span id="pdf-doc-label">ORDEN</span> #<span id="pdf-order-id">1001</span>
+              </div>
+              <p class="text-[8px] text-slate-500 font-semibold" id="pdf-date">--/--/----</p>
+            </div>
+          </div>
+
+          <!-- DATOS DEL CLIENTE Y DETALLES DEL DOCUMENTO -->
+          <div class="grid grid-cols-2 gap-3 text-[11px] bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+            <div>
+              <span class="text-slate-400 block font-bold text-[9px] uppercase tracking-wider">Datos del Cliente</span>
+              <p class="font-extrabold text-brandBlue text-xs mt-0.5" id="pdf-client-name">--</p>
+              <p class="text-slate-600 font-medium">Documento / NIT: <span id="pdf-client-doc" class="font-semibold text-slate-800">--</span></p>
+              <p class="text-slate-600 font-medium">Celular / WhatsApp: <span id="pdf-client-phone" class="font-semibold text-slate-800">--</span></p>
+            </div>
+            <div id="pdf-extra-status-box">
+              <span class="text-slate-400 block font-bold text-[9px] uppercase tracking-wider" id="pdf-extra-title">Estado de Ingreso</span>
+              <span id="pdf-status" class="inline-block mt-0.5 bg-amber-100 text-amber-900 border border-amber-300 font-bold px-2 py-0.5 rounded text-[10px]">
+                ● RECIBIDO EN DIAGNÓSTICO
+              </span>
+            </div>
+          </div>
+
+          <!-- ESPECIFICACIONES DE LOS DISPOSITIVOS -->
+          <div class="border border-slate-200 rounded-xl p-2.5 bg-white space-y-2">
+            <span class="text-[10px] font-extrabold text-brandBlue uppercase tracking-wider block" id="pdf-content-title">
+              <i class="fa-solid fa-mobile-screen text-brandOrange mr-1"></i> Especificaciones de Equipos e Inventario
+            </span>
+            <div id="pdf-devices-list" class="space-y-2">
+              <!-- Se llena dinámicamente -->
+            </div>
+          </div>
+
+          <!-- TABLA ECONÓMICA / DESGLOSE MONETARIO -->
+          <div class="border border-slate-200 rounded-xl overflow-hidden">
+            <div class="bg-brandBlue text-white px-3 py-1.5 flex justify-between font-bold text-[10px] uppercase">
+              <span id="pdf-table-header-title">Descripción del Servicio / Repuestos Acordados</span>
+              <span>Monto</span>
+            </div>
+            <div class="p-2.5 space-y-1.5 text-xs bg-white" id="pdf-financial-breakdown">
+              <!-- Desglose dinámico de costos -->
+            </div>
+          </div>
+
+          <!-- TÉRMINOS Y CONDICIONES LEGALES -->
+          <div class="text-[8px] text-slate-500 leading-tight space-y-1 pt-1 border-t border-slate-200">
+            <p class="font-extrabold text-slate-700 uppercase tracking-wider">Términos y Condiciones Legales del Servicio:</p>
+            <ol class="list-decimal list-inside space-y-0.5 pl-0.5 text-slate-500" id="pdf-terms-list">
+              <li>No garantizamos recuperación de software ni datos en los equipos. Es responsabilidad exclusiva del cliente haber realizado una copia de seguridad previa.</li>
+              <li><strong class="text-slate-700">No se otorga garantía si el equipo presenta golpes, fisuras, humedad posterior o manipulación indebida</strong> de los sellos de seguridad instalados.</li>
+              <li>InRepair Tech no se hace responsable por equipos no reclamados después de noventa (90) días calendario contados a partir de la notificación de finalización del trabajo (Ley comercial de abandono).</li>
+              <li>Los costos de fletes, mensajería y traslados por concepto de garantías correrán exclusivamente por cuenta del cliente.</li>
+              <li>El tiempo estimado estándar para diagnósticos complejos o respuestas técnicas formales es de dos (2) días hábiles.</li>
+              <li>Al firmar y/o recibir este comprobante, el cliente acepta y ratifica en su totalidad los términos, estado de ingreso y valores aquí estipulados.</li>
+            </ol>
+          </div>
+
+          <!-- ZONA DE FIRMAS CON DIBUJO RENDERIZADO -->
+          <div class="grid grid-cols-2 gap-6 pt-3 text-[9px] text-center" id="pdf-signatures-box">
+            <div class="border-t border-slate-400 pt-1 flex flex-col items-center">
+              <div id="pdf-signature-render" class="h-10 flex items-center justify-center w-full mb-1">
+                <!-- Se inserta la firma digital capturada -->
+              </div>
+              <span class="block font-bold text-slate-700">Firma del Cliente</span>
+              <span class="text-[8px] text-slate-400">Aceptación y autorización de intervención</span>
+            </div>
+            <div class="border-t border-slate-400 pt-1 flex flex-col justify-end">
+              <span class="block font-bold text-slate-700">Firma Técnico Responsable</span>
+              <span class="text-[8px] text-slate-400">InRepair Tech - Sello de Recepción Unilago</span>
+            </div>
+          </div>
+
+          <!-- PIE DE PÁGINA -->
+          <div class="text-center pt-2 border-t border-slate-100 text-[8px] text-slate-400 font-medium">
+            InRepair Tech • Bogotá, Colombia • Impreso electrónicamente por el sistema POS InRepair v4.0
+          </div>
+        </div>
+      </div>
+
+      <!-- BOTONES DE ACCIÓN DEL MODAL -->
+      <div class="p-3 bg-slate-50 border-t border-slate-200 flex flex-col gap-2 shrink-0">
+        <button type="button" onclick="sendWhatsAppMessage()" class="w-full bg-emerald-600 text-white py-2.5 rounded-xl font-bold text-xs shadow hover:bg-emerald-700 transition flex items-center justify-center gap-2">
+          <i class="fa-brands fa-whatsapp text-base"></i> Enviar Comprobante por WhatsApp
+        </button>
+        <div class="flex gap-2">
+          <button type="button" onclick="downloadPDF()" class="flex-1 bg-brandBlue text-white py-2 rounded-xl font-bold text-xs hover:bg-slate-800 transition flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-file-pdf"></i> Descargar Comprobante PDF
+          </button>
+          <button type="button" onclick="window.print()" class="bg-amber-600 text-white px-3 py-2 rounded-xl font-bold text-xs hover:bg-amber-700 transition flex items-center gap-1">
+            <i class="fa-solid fa-print"></i> Imprimir
+          </button>
+          <button type="button" onclick="closePdfModal()" class="px-4 bg-slate-200 text-slate-700 py-2 rounded-xl font-bold text-xs hover:bg-slate-300">
+            Cerrar
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE CONFIGURACIÓN DEL SERVIDOR (IP DE LA RED WIFI DEL TALLER) -->
+  <div id="server-config-modal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl shadow-2xl p-5 space-y-3">
+      <h3 class="font-extrabold text-brandBlue text-base flex items-center gap-2">
+        <i class="fa-solid fa-wifi text-brandOrange"></i> Conectar al Servidor del Taller
+      </h3>
+      <p class="text-xs text-slate-500">Ingresa la dirección IP y puerto del computador del taller (debe estar conectado a la misma red WiFi). Ejemplo: <span class="font-mono font-bold">192.168.1.50:8000</span></p>
+      <input type="text" id="server-config-input" placeholder="192.168.1.50:8000" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" inputmode="url" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange font-mono">
+      <p id="server-config-hint" class="text-[10px] text-slate-400 italic">Deja vacío y guarda para usar esta misma página como servidor (navegador conectado directo a Django).</p>
+      <div class="flex gap-2 pt-1">
+        <button type="button" onclick="saveServerConfigModal()" class="flex-1 bg-brandBlue text-white py-2.5 rounded-xl font-bold text-xs hover:bg-slate-800">
+          <i class="fa-solid fa-check mr-1"></i> Guardar y Conectar
+        </button>
+        <button type="button" id="server-config-cancel-btn" onclick="closeServerConfigModal()" class="px-4 bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold text-xs hover:bg-slate-300">
+          Cerrar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BARRA DE NAVEGACIÓN INFERIOR (PWA / APP TALLER) -->
+  <nav class="bg-white border-t border-slate-200 safe-area-bottom flex justify-around py-2 px-3 shrink-0 shadow-lg z-40">
+    <button type="button" onclick="switchTab('nueva-orden')" id="nav-nueva-orden" class="nav-btn active flex flex-col items-center text-brandOrange font-bold text-[11px]">
+      <i class="fa-solid fa-square-plus text-lg mb-0.5"></i>
+      <span>Nueva Orden</span>
+    </button>
+    <button type="button" onclick="switchTab('cotizacion')" id="nav-cotizacion" class="nav-btn flex flex-col items-center text-slate-400 font-bold text-[11px]">
+      <i class="fa-solid fa-calculator text-lg mb-0.5"></i>
+      <span>Cotización</span>
+    </button>
+    <button type="button" onclick="switchTab('historial')" id="nav-historial" class="nav-btn flex flex-col items-center text-slate-400 font-bold text-[11px]">
+      <i class="fa-solid fa-list-check text-lg mb-0.5"></i>
+      <span>Equipos</span>
+    </button>
+    <button type="button" onclick="switchTab('resumen')" id="nav-resumen" class="nav-btn flex flex-col items-center text-slate-400 font-bold text-[11px]">
+      <i class="fa-solid fa-chart-pie text-lg mb-0.5"></i>
+      <span>Taller</span>
+    </button>
+  </nav>
+
+  <!-- LÓGICA JAVASCRIPT (separada en módulos: config de servidor, capa de API, app) -->
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+
+</html>

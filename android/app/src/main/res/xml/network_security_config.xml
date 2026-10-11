@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Permite tráfico HTTP sin cifrar (no HTTPS) hacia cualquier host: necesario
+  porque la app habla con el servidor Django del taller por IP de LAN
+  (http://192.168.x.x:8000), que no tiene certificado TLS. Android 9+
+  bloquea HTTP plano por defecto; esto lo habilita solo para esta app.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
