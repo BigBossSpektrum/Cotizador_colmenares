@@ -21,7 +21,9 @@ main_cotizador/   Configuración de Django (settings, urls)
 core/             App principal: modelos, serializers, servicios, vistas y API
 frontend/         Interfaz web (index.html, js/config.js, js/api.js, js/app.js)
 android/          Proyecto Android generado por Capacitor
+scripts/          Scripts para ejecutar el servidor en segundo plano (Windows)
 media/            Fotos y firmas subidas (no se versiona)
+logs/             Log del servidor (no se versiona)
 ```
 
 ## Puesta en marcha (servidor)
@@ -45,6 +47,28 @@ python manage.py runserver 0.0.0.0:8000
 - Si no conecta, revisa que el firewall de Windows permita el puerto 8000.
 
 Django sirve el frontend y los archivos de `media/`, así que no hace falta otro servidor web.
+
+Para dejarlo funcionando en el taller sin una consola abierta, usa los scripts de la siguiente sección.
+
+## Servidor en segundo plano
+
+La carpeta `scripts/` trae accesos de doble clic que ejecutan el servidor con [Waitress](https://docs.pylonsproject.org/projects/waitress/), sin ventana y escuchando en toda la red local (puerto 8000):
+
+| Script | Qué hace |
+|---|---|
+| `scripts\iniciar.bat` | Inicia el servidor en segundo plano y muestra las direcciones para conectarse |
+| `scripts\detener.bat` | Lo detiene, tanto si se inició a mano como con el inicio automático |
+| `scripts\estado.bat` | Indica si está en marcha, si la API responde y muestra las últimas líneas del log |
+| `scripts\instalar_inicio_automatico.bat` | Lo programa para que arranque solo al encender el PC, aunque nadie inicie sesión, y abre el puerto 8000 en el firewall (redes privadas) |
+| `scripts\desinstalar_inicio_automatico.bat` | Quita el inicio automático y la regla del firewall |
+
+- Los dos scripts de inicio automático piden permisos de administrador (aparece el aviso de Windows).
+- El inicio automático crea la tarea **InRepair Servidor** en el Programador de tareas, ejecutada como `SYSTEM`. Si el servidor se cae, Windows lo reinicia hasta 3 veces, una por minuto.
+- Si la red del taller figura como "Pública" en Windows, cámbiala a "Privada" para que el firewall deje pasar las conexiones.
+- El log se guarda en `logs\servidor.log`. Cuando pasa de 5 MB se renombra a `servidor.log.1`.
+- Para otro puerto, ejecuta el `.ps1` directamente, por ejemplo: `powershell -ExecutionPolicy Bypass -File scripts\iniciar_servidor.ps1 -Puerto 9000`.
+
+Con Waitress, el panel `/admin/` funciona pero se ve sin estilos, porque Django solo sirve esos archivos con `runserver`. La app, la API y las fotos no se ven afectadas.
 
 ## App Android
 
