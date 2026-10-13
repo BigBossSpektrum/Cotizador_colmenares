@@ -17,6 +17,16 @@ const TECH_BRANDS = [
 
 const LOGO_BASE64 = "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 500 150' width='500' height='150'%3E%3Cg transform='translate(10, 10)'%3E%3Cpath d='M 60 5 L 110 30 L 110 85 C 110 115 60 135 60 135 C 60 135 10 115 10 85 L 10 30 Z' stroke='%231C4773' stroke-width='8' stroke-linejoin='round' fill='none'/%3E%3Cpath d='M 30 35 L 55 35 M 30 50 L 45 50 M 30 65 L 40 65 M 30 80 L 50 80' stroke='%231C4773' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='55' cy='35' r='4' fill='%231C4773'/%3E%3Ccircle cx='45' cy='50' r='4' fill='%231C4773'/%3E%3Ccircle cx='40' cy='65' r='4' fill='%231C4773'/%3E%3Ccircle cx='50' cy='80' r='4' fill='%231C4773'/%3E%3Cpath d='M 90 40 L 75 55 M 90 55 L 80 65 M 90 70 L 70 90' stroke='%231C4773' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='75' cy='55' r='4' fill='%231C4773'/%3E%3Ccircle cx='80' cy='65' r='4' fill='%231C4773'/%3E%3Cpath d='M 35 65 L 60 90 L 95 45' stroke='%231C4773' stroke-width='12' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='60' cy='68' r='12' fill='%23F27521'/%3E%3Cpath d='M 54 68 L 58 72 L 66 64' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3Ctext x='145' y='92' font-family='Montserrat, sans-serif' font-weight='900' font-size='52' fill='%23F27521'%3EInRepair%3C/text%3E%3Ctext x='365' y='92' font-family='Montserrat, sans-serif' font-weight='900' font-size='52' fill='%231C4773'%3ETech%3C/text%3E%3C/svg%3E";
 
+// Navegadores sin soporte de dvh (Android/iOS antiguos): el alto visible real
+// sale de window.innerHeight, para que la barra de navegación inferior no
+// quede debajo de la barra de direcciones del navegador.
+if (!(window.CSS && CSS.supports('height', '100dvh'))) {
+  const syncAppHeight = () => document.documentElement.style.setProperty('--app-height', `${window.innerHeight}px`);
+  syncAppHeight();
+  window.addEventListener('resize', syncAppHeight);
+  window.addEventListener('orientationchange', syncAppHeight);
+}
+
 let orders = [];
 let quotes = [];
 let clients = [];

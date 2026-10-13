@@ -47,6 +47,11 @@
       -webkit-tap-highlight-color: transparent;
       user-select: none;
       background-color: #F1F5F9;
+      /* En el navegador del teléfono 100vh incluye la zona tapada por la barra
+         de direcciones y deja la navegación inferior fuera de pantalla.
+         dvh usa el alto visible real; --app-height es el respaldo de app.js. */
+      height: var(--app-height, 100vh);
+      height: var(--app-height, 100dvh);
     }
 
     .safe-area-bottom {
@@ -81,12 +86,12 @@
   </style>
 </head>
 
-<body class="font-sans text-slate-800 antialiased h-screen flex flex-col justify-between overflow-hidden">
+<body class="font-sans text-slate-800 antialiased flex flex-col justify-between overflow-hidden">
 
   <!-- HEADER / BARRA SUPERIOR -->
-  <header class="bg-white border-b border-slate-200 px-4 py-3 shadow-sm flex items-center justify-between shrink-0">
-    <div class="flex items-center gap-3">
-      <div class="h-10 flex items-center">
+  <header class="bg-white border-b border-slate-200 px-4 py-3 shadow-sm flex items-center justify-between gap-2 shrink-0">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="h-10 flex items-center shrink-0">
         <!-- Logotipo Vectorial InRepair Tech -->
         <svg class="h-10 w-auto" viewBox="0 0 500 150" fill="none" xmlns="http://www.w3.org/2000/svg">
           <g transform="translate(10, 10)">
@@ -107,21 +112,21 @@
           <text x="365" y="92" font-family="'Montserrat', sans-serif" font-weight="900" font-size="52" fill="#1C4773">Tech</text>
         </svg>
       </div>
-      <div>
+      <div class="hidden sm:block">
         <h1 class="text-xs font-bold text-slate-400 uppercase tracking-wider">Servicio Técnico Especializado</h1>
         <p class="text-[11px] font-semibold text-slate-600">
           <i class="fa-solid fa-location-dot text-brandOrange mr-1"></i>Cra 15 # 78-33 Unilago lc 2-254 Almacolor
         </p>
       </div>
     </div>
-    <div class="text-right flex items-center gap-2">
+    <div class="text-right flex items-center gap-2 shrink-0">
       <button type="button" onclick="openServerConfigModal()" title="Configurar conexión al servidor" class="bg-slate-100 text-brandBlue px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 border border-slate-200 hover:bg-slate-200">
         <i class="fa-solid fa-wifi text-brandOrange"></i>
         <span id="server-status-badge" class="hidden sm:inline text-[11px]">Servidor</span>
       </button>
       <a href="tel:3505765007" class="bg-slate-100 text-brandBlue px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 border border-slate-200 hover:bg-slate-200">
         <i class="fa-solid fa-phone text-brandOrange"></i>
-        <span>350 576 5007</span>
+        <span class="whitespace-nowrap">350 576 5007</span>
       </a>
     </div>
   </header>
