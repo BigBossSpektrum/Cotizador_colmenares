@@ -9,10 +9,11 @@ Aplicación para un taller de servicio técnico: registra órdenes de recepción
 ## Funciones
 
 - **Nueva orden:** datos del cliente, uno o varios equipos (categoría, marca, modelo, IMEI/serie, contraseña o patrón, estado estético, accesorios, falla reportada), fotos por equipo, firma, presupuesto y abono. Las órdenes se numeran desde 1001.
-- **Cotización:** ítems con cantidad y precio unitario, validez, tiempo de entrega y notas. El total se recalcula en el servidor. Se numeran desde 5001.
+- **Cotización:** ítems con cantidad y precio unitario, validez, tiempo de entrega y notas. El total se recalcula en el servidor. Se numeran desde 5001. Desde el historial, **Aprobar** abre Nueva Orden con el cliente, el total y los ítems ya llenos; al guardar la orden (con equipo y firma) la cotización queda aprobada y enlazada a ella. Una cotización solo se aprueba una vez; si se borra su orden, vuelve a quedar pendiente.
 - **Historial:** búsqueda de órdenes y cotizaciones, cambio de estado (`Recibido` → `En Reparación` → `Listo` → `Entregado`), PDF y envío por WhatsApp.
-- **Resumen:** facturado, cobrado y saldo pendiente (hoy, semana, mes o todo), exportación a CSV y respaldo/restauración en JSON.
-- **Directorio de clientes:** se actualiza solo con cada orden o cotización. Busca coincidencias por documento y, si no hay, por teléfono.
+- **Pagos:** cada orden guarda su historial de pagos (el abono inicial es el primero). Desde el historial se registran abonos parciales o se cancela el saldo completo, indicando el método (efectivo, transferencia/Bre-B, tarjeta u otro). No se permite pagar más que el saldo.
+- **Resumen:** facturado y saldo pendiente de las órdenes del periodo, y cobrado según la fecha real de cada pago (hoy, semana, mes o todo), exportación a CSV y respaldo/restauración en JSON.
+- **Clientes:** pestaña para registrar, editar, buscar y eliminar clientes (nombre, documento, teléfono, correo, dirección y notas). Cada cliente muestra cuántas órdenes tiene y cuánto debe, y permite crear una orden con sus datos ya llenos o ver sus órdenes. No se permiten documentos ni teléfonos repetidos. El directorio también se actualiza solo con cada orden o cotización (busca por documento y, si no hay, por teléfono) sin borrar el correo, la dirección ni las notas. Eliminar un cliente no borra sus órdenes.
 
 ## Estructura
 
@@ -90,11 +91,14 @@ Todos los endpoints están bajo `/api/`:
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET, POST | `/api/orders/` | Listar o crear órdenes (POST multipart: `devices` como JSON, fotos en `device_<n>_photos`, `signature`) |
+| GET, POST | `/api/orders/` | Listar o crear órdenes (POST multipart: `devices` como JSON, fotos en `device_<n>_photos`, `signature`, y `quote_id` opcional para aprobar una cotización) |
 | GET, PATCH, DELETE | `/api/orders/<id>/` | Ver, cambiar estado o borrar una orden |
+| POST | `/api/orders/<id>/payments/` | Registrar un pago (JSON: `amount`, `method`, `note`). Devuelve la orden actualizada |
+| DELETE | `/api/orders/<id>/payments/<pago_id>/` | Eliminar un pago registrado por error |
 | GET, POST | `/api/quotes/` | Listar o crear cotizaciones (JSON con `items`) |
 | GET, DELETE | `/api/quotes/<id>/` | Ver o borrar una cotización |
-| GET | `/api/clients/` | Directorio de clientes |
+| GET, POST | `/api/clients/` | Listar o crear clientes (JSON: `name`, `phone`, `document`, `email`, `address`, `notes`) |
+| GET, PATCH, DELETE | `/api/clients/<id>/` | Ver, editar o borrar un cliente (incluye `orders_count` y `pending_balance`) |
 | GET | `/api/stats/?range=today\|week\|month\|all` | Resumen contable |
 | GET | `/api/export/csv/` | Reporte de órdenes en CSV |
 | GET | `/api/backup/export/` | Descargar respaldo JSON |

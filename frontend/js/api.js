@@ -26,7 +26,8 @@ async function apiFetch(path, options = {}) {
     let detail = `Error ${response.status}`;
     try {
       const errJson = await response.json();
-      detail = errJson.detail || JSON.stringify(errJson);
+      // Errores de validación de DRF llegan como {campo: ["mensaje", ...]}: se muestran solo los mensajes.
+      detail = errJson.detail || Object.values(errJson).flat().join(' ') || detail;
     } catch (e) { /* respuesta sin cuerpo JSON */ }
     throw new Error(detail);
   }
@@ -51,6 +52,14 @@ function deleteOrderApi(orderId) {
   return apiFetch(`/api/orders/${orderId}/`, { method: 'DELETE' });
 }
 
+function addOrderPaymentApi(orderId, payment) {
+  return apiFetch(`/api/orders/${orderId}/payments/`, { method: 'POST', body: payment });
+}
+
+function deleteOrderPaymentApi(orderId, paymentId) {
+  return apiFetch(`/api/orders/${orderId}/payments/${paymentId}/`, { method: 'DELETE' });
+}
+
 function fetchQuotes() {
   return apiFetch('/api/quotes/');
 }
@@ -61,6 +70,22 @@ function createQuote(payload) {
 
 function deleteQuoteApi(quoteId) {
   return apiFetch(`/api/quotes/${quoteId}/`, { method: 'DELETE' });
+}
+
+function fetchClients() {
+  return apiFetch('/api/clients/');
+}
+
+function createClientApi(payload) {
+  return apiFetch('/api/clients/', { method: 'POST', body: payload });
+}
+
+function updateClientApi(clientId, payload) {
+  return apiFetch(`/api/clients/${clientId}/`, { method: 'PATCH', body: payload });
+}
+
+function deleteClientApi(clientId) {
+  return apiFetch(`/api/clients/${clientId}/`, { method: 'DELETE' });
 }
 
 function fetchStats(range) {

@@ -1,4 +1,7 @@
+from decimal import Decimal
+
 from django.db import models
+from django.utils import timezone
 
 ORDER_STATUS_CHOICES = [
     ('Recibido', 'Recibido'),
@@ -7,12 +10,23 @@ ORDER_STATUS_CHOICES = [
     ('Entregado', 'Entregado'),
 ]
 
+PAYMENT_METHOD_CHOICES = [
+    ('Efectivo', 'Efectivo'),
+    ('Transferencia / Bre-B', 'Transferencia / Bre-B'),
+    ('Tarjeta', 'Tarjeta'),
+    ('Otro', 'Otro'),
+]
+
 
 class Client(models.Model):
-    """Directorio de clientes, actualizado por el backend (upsert) en cada orden/cotización."""
+    """Directorio de clientes: se edita desde la pestaña Clientes y además el backend
+    lo actualiza (upsert) en cada orden/cotización."""
     name = models.CharField(max_length=200)
     document = models.CharField(max_length=50, blank=True, default='')
     phone = models.CharField(max_length=30, blank=True, default='')
+    email = models.EmailField(max_length=254, blank=True, default='')
+    address = models.CharField(max_length=255, blank=True, default='')
+    notes = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -30,7 +44,6 @@ class ServiceOrder(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     cost_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    cost_advance = models.DecimalField(max_digits=12, decimal_places=2, default=0)
 
     status = models.CharField(max_length=20, choices=ORDER_STATUS_CHOICES, default='Recibido')
     signature = models.ImageField(upload_to='signatures/%Y/%m/', blank=True, null=True)
@@ -44,11 +57,32 @@ class ServiceOrder(models.Model):
         return self.id + 1000
 
     @property
+    def amount_paid(self):
+        # Se suma en Python (no con aggregate) para aprovechar el prefetch de `payments`.
+        return sum((p.amount for p in self.payments.all()), Decimal('0'))
+
+    @property
     def balance(self):
-        return self.cost_total - self.cost_advance
+        return self.cost_total - self.amount_paid
 
     def __str__(self):
         return f"Orden #{self.display_id} - {self.client_name}"
+
+
+class Payment(models.Model):
+    """Cada pago recibido por una orden: el abono inicial y los pagos posteriores hasta saldarla."""
+    order = models.ForeignKey(ServiceOrder, related_name='payments', on_delete=models.CASCADE)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    method = models.CharField(max_length=30, choices=PAYMENT_METHOD_CHOICES, default='Efectivo')
+    note = models.CharField(max_length=255, blank=True, default='')
+    # default (no auto_now_add) para poder conservar la fecha original al migrar o restaurar respaldos.
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+    def __str__(self):
+        return f"Pago ${self.amount} - Orden #{self.order.display_id}"
 
 
 class Device(models.Model):
@@ -85,6 +119,13 @@ class Quote(models.Model):
 
     # Recalculado en el servidor a partir de los items; nunca se confía en el valor enviado por el cliente.
     total_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+
+    # Una cotización está aprobada cuando se registró una orden a partir de ella.
+    # Si esa orden se borra, la cotización vuelve a quedar pendiente.
+    order = models.OneToOneField(
+        ServiceOrder, related_name='quote', on_delete=models.SET_NULL, null=True, blank=True,
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['-created_at']

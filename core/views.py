@@ -1,27 +1,34 @@
 import json
 
+from django.db import transaction
+from django.shortcuts import get_object_or_404
 from rest_framework import status, viewsets
+from rest_framework.decorators import action
 from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import services
-from .models import Client, Quote, ServiceOrder
+from .models import Client, Payment, Quote, ServiceOrder
 from .serializers import (
     ClientSerializer,
     OrderSerializer,
     OrderStatusSerializer,
+    PaymentSerializer,
     QuoteSerializer,
 )
 
 
-class ClientViewSet(viewsets.ReadOnlyModelViewSet):
+class ClientViewSet(viewsets.ModelViewSet):
+    """Directorio de clientes. Borrar un cliente no toca sus órdenes: cada orden
+    conserva su propia copia de los datos del cliente."""
     queryset = Client.objects.all().order_by('name')
     serializer_class = ClientSerializer
+    http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
 
 
 class OrderViewSet(viewsets.ModelViewSet):
-    queryset = ServiceOrder.objects.all().prefetch_related('devices__photos')
+    queryset = ServiceOrder.objects.all().select_related('quote').prefetch_related('devices__photos', 'payments')
     serializer_class = OrderSerializer
     parser_classes = [MultiPartParser, JSONParser]
     http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
@@ -38,9 +45,32 @@ class OrderViewSet(viewsets.ModelViewSet):
         serializer.save()
         return Response(self.get_serializer(instance).data)
 
+    def perform_destroy(self, instance):
+        # La cotización de origen (si la hay) vuelve a quedar pendiente de aprobación.
+        Quote.objects.filter(order=instance).update(approved_at=None)
+        instance.delete()
+
+    @action(detail=True, methods=['post'])
+    def payments(self, request, pk=None):
+        """Registra un pago sobre el saldo pendiente. Devuelve la orden actualizada."""
+        with transaction.atomic():
+            # Bloquea la orden para que dos pagos simultáneos no puedan sobrepasar el saldo.
+            order = ServiceOrder.objects.select_for_update().get(pk=self.get_object().pk)
+            serializer = PaymentSerializer(data=request.data, context={'order': order})
+            serializer.is_valid(raise_exception=True)
+            serializer.save(order=order)
+        return Response(self.get_serializer(self.get_object()).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['delete'], url_path=r'payments/(?P<payment_id>\d+)')
+    def delete_payment(self, request, pk=None, payment_id=None):
+        """Elimina un pago registrado por error. Devuelve la orden actualizada."""
+        order = self.get_object()
+        get_object_or_404(Payment, pk=payment_id, order=order).delete()
+        return Response(self.get_serializer(self.get_object()).data)
+
 
 class QuoteViewSet(viewsets.ModelViewSet):
-    queryset = Quote.objects.all().prefetch_related('items')
+    queryset = Quote.objects.all().select_related('order').prefetch_related('items')
     serializer_class = QuoteSerializer
     http_method_names = ['get', 'post', 'delete', 'head', 'options']
 

@@ -140,6 +140,17 @@
         </div>
 
         <form id="repair-form" onsubmit="handleFormSubmit(event)" class="space-y-4">
+          <!-- AVISO: ORDEN QUE APRUEBA UNA COTIZACIÓN -->
+          <div id="order-quote-banner" class="hidden bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl p-3 text-xs flex items-start justify-between gap-2">
+            <p>
+              <i class="fa-solid fa-file-signature mr-1"></i>
+              Aprobando la <strong id="order-quote-label">Cotización</strong>. Completa los datos del equipo y la firma:
+              al guardar se registra la orden y la cotización queda aprobada.
+            </p>
+            <button type="button" onclick="clearPendingQuote()" class="shrink-0 bg-white border border-emerald-300 px-2 py-1 rounded-lg font-bold hover:bg-emerald-100" title="No vincular esta orden a la cotización">
+              Quitar
+            </button>
+          </div>
           <!-- DATOS DEL CLIENTE -->
           <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-3">
             <h3 class="text-xs font-extrabold text-brandBlue uppercase tracking-wider flex items-center gap-1.5">
@@ -341,7 +352,69 @@
       <div id="orders-list" class="space-y-3"></div>
     </section>
 
-    <!-- PESTAÑA 4: RESUMEN, CONTABILIDAD, CAJA DIARIA Y COPIA DE SEGURIDAD -->
+    <!-- PESTAÑA 4: DIRECTORIO DE CLIENTES -->
+    <section id="tab-clientes" class="space-y-4 hidden">
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+        <div class="flex justify-between items-center mb-4 pb-2 border-b border-slate-100">
+          <h2 id="client-form-title" class="text-base font-extrabold text-brandBlue flex items-center gap-2">
+            <i class="fa-solid fa-user-plus text-brandOrange"></i> Registrar Cliente
+          </h2>
+          <span id="clients-count-badge" class="bg-sky-100 text-sky-800 text-xs font-bold px-2.5 py-1 rounded-full">0 clientes</span>
+        </div>
+
+        <form id="client-form" onsubmit="handleClientSubmit(event)" class="space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Nombre Completo / Empresa *</label>
+              <input type="text" id="client-form-name" required maxlength="200" placeholder="Ej. Carlos Mendoza" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Documento / NIT</label>
+              <input type="text" id="client-form-doc" maxlength="50" placeholder="Ej. 1018234567 / 900123456-1" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Teléfono / WhatsApp *</label>
+              <input type="tel" id="client-form-phone" required maxlength="30" placeholder="Ej. 3124567890" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Correo Electrónico</label>
+              <input type="email" id="client-form-email" maxlength="254" placeholder="Ej. cliente@correo.com" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Dirección</label>
+            <input type="text" id="client-form-address" maxlength="255" placeholder="Ej. Cra 15 # 78-33, Bogotá" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Notas</label>
+            <textarea id="client-form-notes" rows="2" placeholder="Ej. Cliente corporativo, prefiere contacto por WhatsApp." class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange"></textarea>
+          </div>
+          <div class="flex gap-2">
+            <button type="submit" id="client-submit-btn" class="flex-1 bg-brandBlue text-white py-2.5 rounded-xl font-bold text-sm shadow-md hover:bg-slate-800 transition flex items-center justify-center gap-2 disabled:opacity-50">
+              <i class="fa-solid fa-floppy-disk"></i> <span id="client-submit-label">Guardar Cliente</span>
+            </button>
+            <button type="button" id="client-cancel-edit-btn" onclick="resetClientForm()" class="hidden px-4 bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold text-xs hover:bg-slate-300">
+              Cancelar
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="bg-white p-3 rounded-2xl shadow-sm border border-slate-200 space-y-2">
+        <h3 class="text-xs font-extrabold text-brandBlue uppercase tracking-wider flex items-center gap-1.5">
+          <i class="fa-solid fa-address-book text-brandOrange"></i> Directorio de Clientes
+        </h3>
+        <div class="relative">
+          <i class="fa-solid fa-magnifying-glass absolute left-3 top-3 text-slate-400 text-sm"></i>
+          <input type="text" id="client-search-input" oninput="renderClients()" placeholder="Buscar por nombre, documento, teléfono o correo..." class="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+        </div>
+        <div id="clients-list" class="space-y-2"></div>
+      </div>
+    </section>
+
+    <!-- PESTAÑA 5: RESUMEN, CONTABILIDAD, CAJA DIARIA Y COPIA DE SEGURIDAD -->
     <section id="tab-resumen" class="space-y-4 hidden">
       <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 text-center">
         <h3 class="font-extrabold text-brandBlue text-lg">InRepair Tech</h3>
@@ -375,7 +448,7 @@
               <span id="stat-billed" class="text-xs font-extrabold text-brandBlue">$0</span>
             </div>
             <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-              <span class="text-[9px] text-slate-500 block font-bold uppercase">Recaudado (Abonos)</span>
+              <span class="text-[9px] text-slate-500 block font-bold uppercase">Recaudado (Pagos)</span>
               <span id="stat-collected" class="text-xs font-extrabold text-emerald-600">$0</span>
             </div>
             <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
@@ -573,6 +646,60 @@
     </div>
   </div>
 
+  <!-- MODAL DE PAGOS DE UNA ORDEN (ABONOS POSTERIORES Y CANCELACIÓN DEL SALDO) -->
+  <div id="payment-modal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl shadow-2xl p-5 space-y-3 max-h-[92vh] overflow-y-auto">
+      <div class="flex justify-between items-start">
+        <div>
+          <h3 class="font-extrabold text-brandBlue text-base flex items-center gap-2">
+            <i class="fa-solid fa-hand-holding-dollar text-brandOrange"></i> Pagos de la Orden
+          </h3>
+          <p id="payment-order-label" class="text-xs text-slate-500 font-semibold"></p>
+        </div>
+        <button type="button" onclick="closePaymentModal()" class="text-slate-400 hover:text-slate-600 text-lg" title="Cerrar">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="bg-slate-50 p-2 rounded-xl border border-slate-200">
+          <span class="text-[9px] text-slate-500 block font-bold uppercase">Total</span>
+          <span id="payment-total" class="text-xs font-extrabold text-brandBlue">$0</span>
+        </div>
+        <div class="bg-slate-50 p-2 rounded-xl border border-slate-200">
+          <span class="text-[9px] text-slate-500 block font-bold uppercase">Pagado</span>
+          <span id="payment-paid" class="text-xs font-extrabold text-emerald-600">$0</span>
+        </div>
+        <div class="bg-slate-50 p-2 rounded-xl border border-slate-200">
+          <span class="text-[9px] text-slate-500 block font-bold uppercase">Saldo</span>
+          <span id="payment-balance" class="text-xs font-extrabold text-brandOrange">$0</span>
+        </div>
+      </div>
+
+      <div id="payment-history" class="space-y-1.5"></div>
+
+      <div id="payment-settled" class="hidden bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold rounded-xl p-2.5 text-center">
+        <i class="fa-solid fa-circle-check mr-1"></i> Esta orden ya está pagada en su totalidad.
+      </div>
+
+      <div id="payment-form" class="space-y-2 border-t border-slate-200 pt-3">
+        <label class="block text-xs font-bold text-slate-700">Monto del pago ($ COP)</label>
+        <input type="number" id="payment-amount" min="0" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl font-bold text-emerald-600 focus:outline-none focus:ring-2 focus:ring-brandOrange">
+        <p class="text-[10px] text-slate-400 italic">Por defecto se propone el saldo completo; cámbialo para registrar un abono parcial.</p>
+        <select id="payment-method" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-brandOrange">
+          <option value="Efectivo">Efectivo</option>
+          <option value="Transferencia / Bre-B">Transferencia / Bre-B</option>
+          <option value="Tarjeta">Tarjeta</option>
+          <option value="Otro">Otro</option>
+        </select>
+        <input type="text" id="payment-note" maxlength="255" placeholder="Nota (opcional)" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+        <button type="button" id="payment-submit-btn" onclick="submitPayment()" class="w-full bg-emerald-600 text-white py-2.5 rounded-xl font-bold text-xs hover:bg-emerald-700 disabled:opacity-50">
+          <i class="fa-solid fa-check mr-1"></i> Registrar Pago
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL DE CONFIGURACIÓN DEL SERVIDOR (IP DE LA RED WIFI DEL TALLER) -->
   <div id="server-config-modal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
     <div class="bg-white w-full max-w-sm rounded-2xl shadow-2xl p-5 space-y-3">
@@ -606,6 +733,10 @@
     <button type="button" onclick="switchTab('historial')" id="nav-historial" class="nav-btn flex flex-col items-center text-slate-400 font-bold text-[11px]">
       <i class="fa-solid fa-list-check text-lg mb-0.5"></i>
       <span>Equipos</span>
+    </button>
+    <button type="button" onclick="switchTab('clientes')" id="nav-clientes" class="nav-btn flex flex-col items-center text-slate-400 font-bold text-[11px]">
+      <i class="fa-solid fa-address-book text-lg mb-0.5"></i>
+      <span>Clientes</span>
     </button>
     <button type="button" onclick="switchTab('resumen')" id="nav-resumen" class="nav-btn flex flex-col items-center text-slate-400 font-bold text-[11px]">
       <i class="fa-solid fa-chart-pie text-lg mb-0.5"></i>
