@@ -27,3 +27,7 @@ Thumbs.db
 
 # Logs del servidor
 logs/
+
+# Copias automáticas de la base de datos antes de actualizar (core/schema.py)
+respaldos/
+db.sqlite3.respaldo-*

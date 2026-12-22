@@ -39,6 +39,9 @@
   <!-- FontAwesome Icons -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
+  <!-- SweetAlert2 para confirmaciones y avisos (js/dialogs.js) -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js"></script>
+
   <!-- html2pdf.js para exportar PDF -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 
@@ -54,33 +57,71 @@
       height: var(--app-height, 100dvh);
     }
 
+    /* SweetAlert2: misma tipografía que la app y botón Cancelar legible sobre fondo claro. */
+    .swal2-popup {
+      font-family: 'Montserrat', system-ui, sans-serif !important;
+      border-radius: 1rem !important;
+    }
+
+    .swal2-styled.swal-cancel-btn {
+      color: #334155 !important;
+    }
+
     .safe-area-bottom {
       padding-bottom: env(safe-area-inset-bottom, 20px);
     }
 
+    /* Impresión (botón Imprimir / Ctrl+P): solo sale el comprobante, desde arriba de la hoja.
+       El resto de la página se quita con display:none (no visibility:hidden) para que no ocupe
+       espacio, y se anulan la altura fija de la pantalla, los recortes y el desenfoque del modal:
+       backdrop-filter convierte al modal en el punto de referencia de lo que va adentro y
+       desplazaba el comprobante hacia abajo. */
     @media print {
-      body * {
-        visibility: hidden !important;
+      @page {
+        size: letter;
+        margin: 8mm;
       }
 
-      #printable-area,
-      #printable-area * {
-        visibility: visible !important;
+      html,
+      body {
+        height: auto !important;
+        overflow: visible !important;
+        background: #fff !important;
+        display: block !important;
       }
 
-      #printable-area {
-        position: absolute !important;
-        left: 0 !important;
-        top: 0 !important;
-        width: 100% !important;
-        padding: 0 !important;
-        margin: 0 !important;
+      body > *:not(#pdf-modal) {
+        display: none !important;
       }
 
       #pdf-modal {
-        background: transparent !important;
         position: static !important;
         display: block !important;
+        padding: 0 !important;
+        background: transparent !important;
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+      }
+
+      #pdf-modal > div {
+        display: block !important;
+        max-width: none !important;
+        max-height: none !important;
+        overflow: visible !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+      }
+
+      /* Barra de título y botones del modal. */
+      #pdf-modal > div > :not(#printable-area) {
+        display: none !important;
+      }
+
+      #printable-area {
+        overflow: visible !important;
+        padding: 0 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
       }
     }
   </style>
@@ -349,12 +390,25 @@
         <div class="flex gap-1.5 overflow-x-auto pb-1 text-xs">
           <button onclick="setFilter('Todos', this)" class="filter-btn active bg-brandBlue text-white px-3 py-1.5 rounded-lg font-bold">Todos</button>
           <button onclick="setFilter('Recibido', this)" class="filter-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg font-bold">Recibidos</button>
-          <button onclick="setFilter('En Reparación', this)" class="filter-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg font-bold">En Proceso</button>
+          <button onclick="setFilter('En Diagnóstico', this)" class="filter-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg font-bold whitespace-nowrap">En Diagnóstico</button>
+          <button onclick="setFilter('Esperando Aprobación', this)" class="filter-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg font-bold whitespace-nowrap">Esp. Aprobación</button>
+          <button onclick="setFilter('Esperando Repuesto', this)" class="filter-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg font-bold whitespace-nowrap">Esp. Repuesto</button>
+          <button onclick="setFilter('En Reparación', this)" class="filter-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg font-bold whitespace-nowrap">En Proceso</button>
           <button onclick="setFilter('Listo', this)" class="filter-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg font-bold">Listos</button>
           <button onclick="setFilter('Entregado', this)" class="filter-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg font-bold">Entregados</button>
         </div>
       </div>
       <div id="orders-list" class="space-y-3"></div>
+
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-2">
+        <div class="flex justify-between items-center">
+          <h3 class="text-sm font-extrabold text-brandBlue flex items-center gap-2">
+            <i class="fa-solid fa-receipt text-brandOrange"></i> Facturas Emitidas
+          </h3>
+          <span id="invoices-count-badge" class="bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-1 rounded-full">0 facturas</span>
+        </div>
+        <div id="invoices-list" class="space-y-2"></div>
+      </div>
     </section>
 
     <!-- PESTAÑA 4: DIRECTORIO DE CLIENTES -->
@@ -417,6 +471,31 @@
         </div>
         <div id="clients-list" class="space-y-2"></div>
       </div>
+    </section>
+
+    <!-- HISTORIAL DE UN CLIENTE (se abre desde Clientes → Historial) -->
+    <section id="tab-cliente-historial" class="space-y-3 hidden">
+      <div class="bg-white p-3 rounded-2xl shadow-sm border border-slate-200 flex items-center gap-2">
+        <button type="button" onclick="closeClientHistory()" aria-label="Volver a Clientes" class="w-10 h-10 shrink-0 rounded-xl bg-slate-100 text-brandBlue hover:bg-slate-200 flex items-center justify-center">
+          <i class="fa-solid fa-chevron-left"></i>
+        </button>
+        <div class="min-w-0">
+          <p class="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">Clientes › Historial</p>
+          <h2 id="ch-name" class="text-base font-black text-brandBlue truncate">--</h2>
+        </div>
+      </div>
+
+      <div id="ch-contact" class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200 text-xs font-semibold text-slate-700 space-y-0.5"></div>
+
+      <div id="ch-summary" class="grid grid-cols-2 gap-2" aria-label="Resumen de cuenta"></div>
+
+      <div id="ch-filters" class="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar órdenes"></div>
+
+      <div id="ch-orders" class="space-y-3"></div>
+
+      <button type="button" onclick="startNewOrderFromHistory()" class="w-full bg-brandOrange text-white py-3 rounded-xl font-extrabold text-sm hover:bg-orange-600 flex items-center justify-center gap-2">
+        <i class="fa-solid fa-square-plus"></i> <span id="ch-new-order-label">Nueva orden</span>
+      </button>
     </section>
 
     <!-- PESTAÑA 5: RESUMEN, CONTABILIDAD, CAJA DIARIA Y COPIA DE SEGURIDAD -->
@@ -537,9 +616,9 @@
         <div class="space-y-4 text-xs font-sans text-slate-800">
           <!-- ENCABEZADO INSTITUCIONAL -->
           <div class="flex items-start justify-between border-b pb-3 border-slate-200 gap-2">
-            <div class="flex items-start gap-2.5">
-              <img id="pdf-logo-img" class="h-12 w-auto object-contain shrink-0" alt="InRepair Tech Logo" />
-              <div>
+            <div class="flex items-start gap-2.5 min-w-0">
+              <img id="pdf-logo-img" class="h-12 w-auto max-w-[38%] object-contain object-left shrink" alt="InRepair Tech Logo" />
+              <div class="min-w-0 break-words">
                 <h3 class="font-extrabold text-brandBlue text-sm leading-tight">InRepair Tech</h3>
                 <p class="text-[9px] font-bold text-slate-700 uppercase tracking-tight mt-0.5">SERVICIO TÉCNICO ESPECIALIZADO - HARDWARE &amp; SOFTWARE</p>
                 <p class="text-[9px] text-slate-600 leading-tight mt-1">Cra 15 # 78-33 Unilago lc 2-254 Almacolor - Bogotá, Colombia</p>
@@ -553,7 +632,7 @@
                 COMPROBANTE DE RECEPCIÓN
               </div>
               <div class="text-base font-extrabold text-brandOrange tracking-tight mt-0.5" id="pdf-doc-number-container">
-                <span id="pdf-doc-label">ORDEN</span> #<span id="pdf-order-id">1001</span>
+                <span id="pdf-doc-label">ORDEN</span> <span id="pdf-doc-hash">#</span><span id="pdf-order-id">1001</span>
               </div>
               <p class="text-[8px] text-slate-500 font-semibold" id="pdf-date">--/--/----</p>
             </div>
@@ -597,7 +676,7 @@
           </div>
 
           <!-- TÉRMINOS Y CONDICIONES LEGALES -->
-          <div class="text-[8px] text-slate-500 leading-tight space-y-1 pt-1 border-t border-slate-200">
+          <div id="pdf-terms-box" class="text-[8px] text-slate-500 leading-tight space-y-1 pt-1 border-t border-slate-200">
             <p class="font-extrabold text-slate-700 uppercase tracking-wider">Términos y Condiciones Legales del Servicio:</p>
             <ol class="list-decimal list-inside space-y-0.5 pl-0.5 text-slate-500" id="pdf-terms-list">
               <li>No garantizamos recuperación de software ni datos en los equipos. Es responsabilidad exclusiva del cliente haber realizado una copia de seguridad previa.</li>
@@ -634,7 +713,7 @@
       <!-- BOTONES DE ACCIÓN DEL MODAL -->
       <div class="p-3 bg-slate-50 border-t border-slate-200 flex flex-col gap-2 shrink-0">
         <button type="button" onclick="sendWhatsAppMessage()" class="w-full bg-emerald-600 text-white py-2.5 rounded-xl font-bold text-xs shadow hover:bg-emerald-700 transition flex items-center justify-center gap-2">
-          <i class="fa-brands fa-whatsapp text-base"></i> Enviar Comprobante por WhatsApp
+          <i class="fa-brands fa-whatsapp text-base"></i> Enviar PDF por WhatsApp
         </button>
         <div class="flex gap-2">
           <button type="button" onclick="downloadPDF()" class="flex-1 bg-brandBlue text-white py-2 rounded-xl font-bold text-xs hover:bg-slate-800 transition flex items-center justify-center gap-1.5">
@@ -705,6 +784,111 @@
     </div>
   </div>
 
+  <!-- MODAL DE SEGUIMIENTO DE LA REPARACIÓN (LÍNEA DE TIEMPO, NOTAS Y ENLACE PARA EL CLIENTE) -->
+  <div id="tracking-modal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl p-5 space-y-3 max-h-[92vh] overflow-y-auto">
+      <div class="flex justify-between items-start">
+        <div>
+          <h3 class="font-extrabold text-brandBlue text-base flex items-center gap-2">
+            <i class="fa-solid fa-route text-brandOrange"></i> Seguimiento de Reparación
+          </h3>
+          <p id="tracking-order-label" class="text-xs text-slate-500 font-semibold"></p>
+          <span id="tracking-status-badge" class="text-[10px] border px-2 py-0.5 rounded-md font-bold"></span>
+        </div>
+        <button type="button" onclick="closeTrackingModal()" class="text-slate-400 hover:text-slate-600 text-lg" title="Cerrar">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-2.5 space-y-1.5">
+        <p class="text-[11px] font-bold text-indigo-900">Consulta del cliente • Código <span id="tracking-code" class="font-mono">--</span></p>
+        <input type="text" id="tracking-link" readonly class="w-full px-2 py-1.5 text-[11px] font-mono bg-white border border-indigo-200 rounded-lg text-slate-600">
+        <div class="flex gap-2">
+          <button type="button" onclick="copyTrackingLink()" class="flex-1 bg-white text-indigo-700 border border-indigo-300 py-1.5 rounded-lg font-bold text-[11px] hover:bg-indigo-100">
+            <i class="fa-solid fa-copy mr-1"></i> Copiar enlace
+          </button>
+          <button type="button" onclick="sendTrackingWhatsApp()" class="flex-1 bg-emerald-600 text-white py-1.5 rounded-lg font-bold text-[11px] hover:bg-emerald-700">
+            <i class="fa-brands fa-whatsapp mr-1"></i> Enviar estado
+          </button>
+        </div>
+        <p class="text-[9px] text-indigo-700/70 italic">El cliente solo ve estados y notas públicas, sin documento, teléfono, claves ni IMEI. El enlace abre si su teléfono llega al servidor (misma red WiFi o servidor publicado en internet).</p>
+      </div>
+
+      <div class="space-y-2 border-t border-slate-200 pt-3">
+        <label class="block text-xs font-bold text-slate-700">Estado</label>
+        <select id="tracking-status" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-brandOrange"></select>
+        <textarea id="tracking-note" rows="2" placeholder="Nota de avance (ej. Diagnóstico: falla en el conector de carga)" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange"></textarea>
+        <div class="flex gap-2 items-center">
+          <input type="text" id="tracking-technician" maxlength="100" placeholder="Técnico (opcional)" class="flex-1 px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange">
+          <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 shrink-0">
+            <input type="checkbox" id="tracking-public" checked class="accent-brandOrange"> Visible al cliente
+          </label>
+        </div>
+        <button type="button" id="tracking-submit-btn" onclick="submitTrackingEvent()" class="w-full bg-brandBlue text-white py-2.5 rounded-xl font-bold text-xs hover:bg-slate-800 disabled:opacity-50">
+          <i class="fa-solid fa-plus mr-1"></i> Registrar avance
+        </button>
+        <p class="text-[10px] text-slate-400 italic">Si cambias el estado, la nota es opcional. Si dejas el mismo estado, se guarda solo la nota.</p>
+      </div>
+
+      <div class="border-t border-slate-200 pt-3">
+        <p class="text-xs font-bold text-slate-700 mb-2">Línea de tiempo</p>
+        <div id="tracking-timeline" class="pl-1.5"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PARA EMITIR LA FACTURA DE UNA ORDEN -->
+  <div id="invoice-modal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl p-5 space-y-3 max-h-[92vh] overflow-y-auto">
+      <div class="flex justify-between items-start">
+        <div>
+          <h3 class="font-extrabold text-brandBlue text-base flex items-center gap-2">
+            <i class="fa-solid fa-receipt text-brandOrange"></i> Emitir Factura
+          </h3>
+          <p id="invoice-order-label" class="text-xs text-slate-500 font-semibold"></p>
+        </div>
+        <button type="button" onclick="closeInvoiceModal()" class="text-slate-400 hover:text-slate-600 text-lg" title="Cerrar">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="grid grid-cols-12 gap-1.5 text-[10px] font-bold text-slate-500 uppercase">
+          <span class="col-span-6">Descripción</span>
+          <span class="col-span-2 text-center">Cant.</span>
+          <span class="col-span-3">Precio unit.</span>
+        </div>
+        <div id="invoice-items-container" class="space-y-1.5"></div>
+        <button type="button" onclick="addInvoiceItemBlock()" class="text-xs font-bold text-brandOrange hover:text-orange-700">
+          <i class="fa-solid fa-plus mr-1"></i> Agregar ítem (repuesto, mano de obra...)
+        </button>
+        <p id="invoice-order-total-hint" class="text-[10px] text-slate-400"></p>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 items-center">
+        <label class="text-xs font-bold text-slate-700">IVA</label>
+        <select id="invoice-tax-rate" onchange="recalcInvoiceTotals()" class="px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-brandOrange">
+          <option value="0">Sin IVA (0%)</option>
+          <option value="19">IVA 19%</option>
+        </select>
+      </div>
+      <p class="text-[10px] text-slate-400 italic -mt-1">Con IVA, los precios de los ítems se toman antes de impuesto.</p>
+
+      <textarea id="invoice-notes" rows="2" placeholder="Notas (ej. Garantía de 3 meses en mano de obra)" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange"></textarea>
+
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs space-y-1">
+        <div class="flex justify-between"><span>Subtotal</span><span id="invoice-subtotal" class="font-bold">$0 COP</span></div>
+        <div class="flex justify-between"><span id="invoice-tax-label">IVA (0%)</span><span id="invoice-tax" class="font-bold">$0 COP</span></div>
+        <div class="flex justify-between text-brandBlue font-extrabold border-t border-slate-200 pt-1"><span>Total</span><span id="invoice-total">$0 COP</span></div>
+      </div>
+
+      <button type="button" id="invoice-submit-btn" onclick="submitInvoice()" class="w-full bg-emerald-600 text-white py-2.5 rounded-xl font-bold text-xs hover:bg-emerald-700 disabled:opacity-50">
+        <i class="fa-solid fa-check mr-1"></i> Emitir Factura
+      </button>
+      <p class="text-[10px] text-slate-400 italic text-center">Documento interno: no reemplaza la factura electrónica de la DIAN.</p>
+    </div>
+  </div>
+
   <!-- MODAL DE CONFIGURACIÓN DEL SERVIDOR (IP DE LA RED WIFI DEL TALLER) -->
   <div id="server-config-modal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
     <div class="bg-white w-full max-w-sm rounded-2xl shadow-2xl p-5 space-y-3">
@@ -713,7 +897,7 @@
       </h3>
       <p class="text-xs text-slate-500">Ingresa la dirección IP y puerto del computador del taller (debe estar conectado a la misma red WiFi). Ejemplo: <span class="font-mono font-bold">192.168.1.50:8000</span></p>
       <input type="text" id="server-config-input" placeholder="192.168.1.50:8000" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" inputmode="url" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brandOrange font-mono">
-      <p id="server-config-hint" class="text-[10px] text-slate-400 italic">Deja vacío y guarda para usar esta misma página como servidor (navegador conectado directo a Django).</p>
+      <p id="server-config-hint" class="text-[10px] text-slate-400 italic">Déjalo vacío para que la app busque el servidor sola (esta misma página o el puerto 8000 de este equipo).</p>
       <div class="flex gap-2 pt-1">
         <button type="button" onclick="saveServerConfigModal()" class="flex-1 bg-brandBlue text-white py-2.5 rounded-xl font-bold text-xs hover:bg-slate-800">
           <i class="fa-solid fa-check mr-1"></i> Guardar y Conectar
@@ -750,6 +934,7 @@
   </nav>
 
   <!-- LÓGICA JAVASCRIPT (separada en módulos: config de servidor, capa de API, app) -->
+  <script src="js/dialogs.js"></script>
   <script src="js/config.js"></script>
   <script src="js/api.js"></script>
   <script src="js/app.js"></script>

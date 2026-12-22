@@ -1,14 +1,30 @@
 import csv
 import json
 from datetime import timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from .models import Client, Device, DevicePhoto, Payment, Quote, QuoteItem, ServiceOrder
+from .models import (
+    INVOICE_TAX_RATES,
+    ORDER_STATUS_CHOICES,
+    Client,
+    Device,
+    DevicePhoto,
+    Invoice,
+    InvoiceItem,
+    OrderEvent,
+    Payment,
+    Quote,
+    QuoteItem,
+    ServiceOrder,
+)
+
+VALID_STATUSES = {value for value, _ in ORDER_STATUS_CHOICES}
 
 
 def upsert_client(name, document, phone):
@@ -34,23 +50,34 @@ def upsert_client(name, document, phone):
         existing.save()
         return existing
 
-    return Client.objects.create(name=name, document=clean_doc, phone=phone)
+    client = Client.objects.create(name=name, document=clean_doc, phone=phone)
+    link_unassigned_orders(client)
+    return client
 
 
-def index_orders_by_client(clients):
-    """Agrupa las órdenes por cliente del directorio: {client_id: [ServiceOrder, ...]}.
+def link_unassigned_orders(client):
+    """Asigna a un cliente recién creado las órdenes sin cliente que tengan su documento o
+    su teléfono (por ejemplo, las de un cliente que se borró y se vuelve a registrar)."""
+    match = Q(client_phone=client.phone) if client.phone else Q(pk__in=[])
+    if client.document and client.document != 'N/A':
+        match |= Q(client_document=client.document)
+    return ServiceOrder.objects.filter(client__isnull=True).filter(match).update(client=client)
 
-    Las órdenes guardan una copia de los datos del cliente (no una FK), así que se
-    emparejan igual que en upsert_client: primero por documento y luego por teléfono.
-    """
-    by_document = {c.document: c.id for c in clients if c.document and c.document != 'N/A'}
-    by_phone = {c.phone: c.id for c in clients if c.phone}
 
+def find_client(document, phone):
+    """Cliente del directorio que corresponde a estos datos: por documento y luego por teléfono."""
+    if document and document != 'N/A':
+        client = Client.objects.filter(document=document).first()
+        if client:
+            return client
+    return Client.objects.filter(phone=phone).first() if phone else None
+
+
+def index_orders_by_client():
+    """Agrupa las órdenes por su cliente del directorio: {client_id: [ServiceOrder, ...]}."""
     index = {}
-    for order in ServiceOrder.objects.prefetch_related('payments'):
-        client_id = by_document.get(order.client_document) or by_phone.get(order.client_phone)
-        if client_id is not None:
-            index.setdefault(client_id, []).append(order)
+    for order in ServiceOrder.objects.filter(client__isnull=False).prefetch_related('payments'):
+        index.setdefault(order.client_id, []).append(order)
     return index
 
 
@@ -122,8 +149,176 @@ def create_order_from_request(data, files):
         quote.approved_at = timezone.now()
         quote.save(update_fields=['order', 'approved_at'])
 
-    upsert_client(client_name, client_document, client_phone)
+    OrderEvent.objects.create(
+        order=order, kind='status', status=order.status, note='Equipo recibido en el taller',
+    )
+
+    client = upsert_client(client_name, client_document, client_phone)
+    if client is not None and order.client_id != client.id:
+        order.client = client
+        order.save(update_fields=['client'])
     return order
+
+
+# --- SEGUIMIENTO DE REPARACIONES ---
+
+@transaction.atomic
+def add_order_event(order, data):
+    """Agrega un evento a la línea de tiempo de la orden.
+
+    Si trae un `status` distinto al actual, cambia el estado de la orden y el evento queda
+    como cambio de estado (la nota es opcional). Si no, es una nota y el texto es obligatorio.
+    """
+    new_status = (data.get('status') or '').strip()
+    note = (data.get('note') or '').strip()
+    technician = (data.get('technician') or '').strip()[:100]
+    is_public = data.get('is_public', True)
+    if isinstance(is_public, str):
+        is_public = is_public.lower() not in ('false', '0', 'no', '')
+
+    if new_status and new_status not in VALID_STATUSES:
+        raise ValidationError({'status': f'Estado no válido: {new_status}.'})
+
+    if new_status and new_status != order.status:
+        order.status = new_status
+        order.save(update_fields=['status'])
+        kind = 'status'
+    elif note:
+        kind = 'note'
+    else:
+        raise ValidationError({'note': 'Escribe una nota o elige un estado diferente al actual.'})
+
+    return OrderEvent.objects.create(
+        order=order, kind=kind, status=order.status, note=note,
+        technician=technician, is_public=bool(is_public),
+    )
+
+
+def tracking_payload(order):
+    """Lo que ve el cliente en la página de seguimiento. No incluye documento, teléfono,
+    contraseñas, IMEI, fotos ni notas internas."""
+    first_name = (order.client_name or '').split(' ')[0]
+    return {
+        'display_id': order.display_id,
+        'client_first_name': first_name,
+        'status': order.status,
+        'created_at': order.created_at,
+        'devices': [
+            {'category': d.category, 'brand': d.brand, 'model': d.model}
+            for d in order.devices.all()
+        ],
+        'cost_total': order.cost_total,
+        'balance': order.balance,
+        'events': [
+            {
+                'kind': e.kind,
+                'status': e.status,
+                'note': e.note,
+                'technician': e.technician,
+                'created_at': e.created_at,
+            }
+            for e in order.events.all() if e.is_public
+        ],
+    }
+
+
+# --- FACTURAS ---
+
+def _money(value, field):
+    try:
+        amount = Decimal(str(value if value not in (None, '') else 0))
+    except InvalidOperation:
+        raise ValidationError({field: 'Valor numérico no válido.'})
+    if amount < 0:
+        raise ValidationError({field: 'El valor no puede ser negativo.'})
+    return amount
+
+
+def _invoice_items(items_data):
+    if not items_data:
+        raise ValidationError({'items': 'La factura necesita al menos un ítem.'})
+    items = []
+    for item in items_data:
+        description = (item.get('description') or '').strip()
+        if not description:
+            raise ValidationError({'items': 'Cada ítem necesita una descripción.'})
+        try:
+            raw_quantity = item.get('quantity')
+            quantity = 1 if raw_quantity in (None, '') else int(raw_quantity)
+        except (TypeError, ValueError):
+            raise ValidationError({'items': 'Cantidad no válida.'})
+        if quantity < 1:
+            raise ValidationError({'items': 'La cantidad mínima es 1.'})
+        items.append((description[:255], quantity, _money(item.get('unit_price'), 'items')))
+    return items
+
+
+@transaction.atomic
+def create_invoice_from_request(data):
+    """Emite la factura de una orden pagada en su totalidad. Totales e IVA se calculan aquí,
+    no en el navegador. Una orden solo puede tener una factura vigente: para corregirla se
+    anula y se emite otra."""
+    order_id = data.get('order_id')
+    order = ServiceOrder.objects.select_for_update().filter(pk=order_id).first() if order_id else None
+    if order is None:
+        raise ValidationError({'order_id': 'La orden no existe.'})
+
+    # Solo se factura lo que ya está pagado. Con saldo pendiente, el taller entrega una
+    # actualización de pagos (documento sin número que se arma en la interfaz).
+    if order.balance > 0:
+        raise ValidationError({
+            'order_id': (
+                f'La orden #{order.display_id} tiene un saldo pendiente de '
+                f'${order.balance:,.0f}'.replace(',', '.') + '. Solo se factura cuando esté pagada en su totalidad.'
+            ),
+        })
+
+    active = order.invoices.filter(status='Emitida').first()
+    if active:
+        raise ValidationError({
+            'order_id': f'La orden #{order.display_id} ya tiene la factura {active.display_number}. Anúlala para emitir otra.',
+        })
+
+    tax_rate = _money(data.get('tax_rate'), 'tax_rate')
+    if tax_rate not in INVOICE_TAX_RATES:
+        raise ValidationError({'tax_rate': 'El IVA debe ser 0% o 19%.'})
+
+    items = _invoice_items(data.get('items') or [])
+    cents = Decimal('0.01')
+    subtotal = sum((qty * price for _, qty, price in items), Decimal('0')).quantize(cents)
+    tax_amount = (subtotal * tax_rate / 100).quantize(cents, rounding=ROUND_HALF_UP)
+
+    client = find_client(order.client_document, order.client_phone)
+    last = Invoice.objects.order_by('-number').values_list('number', flat=True).first() or 0
+
+    invoice = Invoice.objects.create(
+        number=last + 1,
+        order=order,
+        client_name=order.client_name,
+        client_document=order.client_document,
+        client_phone=order.client_phone,
+        client_email=client.email if client else '',
+        client_address=client.address if client else '',
+        tax_rate=tax_rate,
+        subtotal=subtotal,
+        tax_amount=tax_amount,
+        total=subtotal + tax_amount,
+        notes=(data.get('notes') or '').strip(),
+    )
+    InvoiceItem.objects.bulk_create([
+        InvoiceItem(invoice=invoice, description=desc, quantity=qty, unit_price=price)
+        for desc, qty, price in items
+    ])
+    return invoice
+
+
+def annul_invoice(invoice):
+    if invoice.status == 'Anulada':
+        raise ValidationError({'detail': f'La factura {invoice.display_number} ya está anulada.'})
+    invoice.status = 'Anulada'
+    invoice.annulled_at = timezone.now()
+    invoice.save(update_fields=['status', 'annulled_at'])
+    return invoice
 
 
 def create_quote_from_request(data):
@@ -233,12 +428,14 @@ def restore_backup_json(payload):
     desde el JSON (son archivos, no texto) — si se necesitan de vuelta hay que
     copiar manualmente la carpeta media/ junto con el respaldo.
     """
+    Invoice.objects.all().delete()
     ServiceOrder.objects.all().delete()
     Quote.objects.all().delete()
     Client.objects.all().delete()
 
+    clients_by_old_id = {}
     for client_data in payload.get('clients', []):
-        Client.objects.create(
+        client = Client.objects.create(
             name=client_data.get('name', ''),
             document=client_data.get('document', 'N/A'),
             phone=client_data.get('phone', ''),
@@ -246,6 +443,8 @@ def restore_backup_json(payload):
             address=client_data.get('address', ''),
             notes=client_data.get('notes', ''),
         )
+        if 'id' in client_data:
+            clients_by_old_id[client_data['id']] = client
 
     # Los ids cambian al restaurar: se mapea id del respaldo -> orden nueva para
     # reconstruir el enlace cotización aprobada -> orden.
@@ -257,6 +456,13 @@ def restore_backup_json(payload):
             client_phone=order_data.get('client_phone', ''),
             cost_total=order_data.get('cost_total', 0),
             status=order_data.get('status', 'Recibido'),
+            # Se conserva el código para que los enlaces de seguimiento ya enviados sigan funcionando.
+            tracking_code=order_data.get('tracking_code') or None,
+            # Respaldo con enlace: se respeta. Respaldo anterior: se busca por documento/teléfono.
+            client=(
+                clients_by_old_id.get(order_data.get('client_id'))
+                or find_client(order_data.get('client_document', 'N/A'), order_data.get('client_phone', ''))
+            ),
         )
         if 'id' in order_data:
             orders_by_old_id[order_data['id']] = order
@@ -285,6 +491,23 @@ def restore_backup_json(payload):
                 created_at=payment_data.get('created_at') or timezone.now(),
             )
             for payment_data in payments_data
+        ])
+        if 'events' in order_data:
+            events_data = order_data['events']
+        else:
+            # Respaldo anterior al seguimiento: la línea de tiempo arranca con el estado actual.
+            events_data = [{'kind': 'status', 'status': order.status, 'created_at': order_data.get('created_at')}]
+        OrderEvent.objects.bulk_create([
+            OrderEvent(
+                order=order,
+                kind=event_data.get('kind', 'note'),
+                status=event_data.get('status', ''),
+                note=event_data.get('note', ''),
+                technician=event_data.get('technician', ''),
+                is_public=event_data.get('is_public', True),
+                created_at=event_data.get('created_at') or timezone.now(),
+            )
+            for event_data in events_data
         ])
         for device_data in order_data.get('devices', []):
             Device.objects.create(
@@ -322,12 +545,45 @@ def restore_backup_json(payload):
             for item in quote_data.get('items', [])
         ])
 
+    for invoice_data in payload.get('invoices', []):
+        invoice = Invoice.objects.create(
+            number=invoice_data['number'],
+            order=orders_by_old_id.get(invoice_data.get('order_id')),
+            status=invoice_data.get('status', 'Emitida'),
+            client_name=invoice_data.get('client_name', ''),
+            client_document=invoice_data.get('client_document', 'N/A'),
+            client_phone=invoice_data.get('client_phone', ''),
+            client_email=invoice_data.get('client_email', ''),
+            client_address=invoice_data.get('client_address', ''),
+            tax_rate=invoice_data.get('tax_rate', 0),
+            subtotal=invoice_data.get('subtotal', 0),
+            tax_amount=invoice_data.get('tax_amount', 0),
+            total=invoice_data.get('total', 0),
+            notes=invoice_data.get('notes', ''),
+            created_at=invoice_data.get('created_at') or timezone.now(),
+            annulled_at=invoice_data.get('annulled_at'),
+        )
+        InvoiceItem.objects.bulk_create([
+            InvoiceItem(
+                invoice=invoice,
+                description=item.get('description', ''),
+                quantity=item.get('quantity', 1),
+                unit_price=item.get('unit_price', 0),
+            )
+            for item in invoice_data.get('items', [])
+        ])
+
 
 def export_backup_json():
-    from .serializers import ClientSerializer, OrderSerializer, QuoteSerializer
+    from .serializers import ClientSerializer, InvoiceSerializer, OrderSerializer, QuoteSerializer
 
     data = {
-        'orders': OrderSerializer(ServiceOrder.objects.prefetch_related('devices__photos', 'payments'), many=True).data,
+        'orders': OrderSerializer(
+            ServiceOrder.objects.prefetch_related('devices__photos', 'payments', 'events', 'invoices'), many=True,
+        ).data,
+        'invoices': InvoiceSerializer(
+            Invoice.objects.select_related('order').prefetch_related('items', 'order__payments'), many=True,
+        ).data,
         'quotes': QuoteSerializer(Quote.objects.select_related('order').prefetch_related('items'), many=True).data,
         'clients': ClientSerializer(Client.objects.all(), many=True).data,
         'exportDate': timezone.now().isoformat(),

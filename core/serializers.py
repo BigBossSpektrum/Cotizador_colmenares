@@ -2,20 +2,24 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import Client, Device, DevicePhoto, Payment, Quote, QuoteItem, ServiceOrder
+from .models import (
+    Client, Device, DevicePhoto, Invoice, InvoiceItem, OrderEvent, Payment, Quote, QuoteItem, ServiceOrder,
+)
 
 
 class ClientSerializer(serializers.ModelSerializer):
     # Resumen de las órdenes del cliente. El índice de órdenes se arma una sola vez por
     # respuesta (se guarda en el contexto, compartido con todos los items de una lista).
     orders_count = serializers.SerializerMethodField()
+    orders_in_shop = serializers.SerializerMethodField()
+    last_order_at = serializers.SerializerMethodField()
     pending_balance = serializers.SerializerMethodField()
 
     class Meta:
         model = Client
         fields = [
             'id', 'name', 'document', 'phone', 'email', 'address', 'notes',
-            'orders_count', 'pending_balance', 'created_at', 'updated_at',
+            'orders_count', 'orders_in_shop', 'last_order_at', 'pending_balance', 'created_at', 'updated_at',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
         extra_kwargs = {'phone': {'allow_blank': False, 'required': True}}
@@ -24,11 +28,19 @@ class ClientSerializer(serializers.ModelSerializer):
         from .services import index_orders_by_client
 
         if 'orders_by_client' not in self.context:
-            self.context['orders_by_client'] = index_orders_by_client(Client.objects.all())
+            self.context['orders_by_client'] = index_orders_by_client()
         return self.context['orders_by_client'].get(client.id, [])
 
     def get_orders_count(self, client):
         return len(self._client_orders(client))
+
+    def get_orders_in_shop(self, client):
+        return sum(1 for o in self._client_orders(client) if o.status != 'Entregado')
+
+    def get_last_order_at(self, client):
+        dates = [o.created_at for o in self._client_orders(client)]
+        # Mismo formato que el resto de fechas de la API.
+        return serializers.DateTimeField().to_representation(max(dates)) if dates else None
 
     def get_pending_balance(self, client):
         return str(sum((o.balance for o in self._client_orders(client)), Decimal('0')))
@@ -96,22 +108,37 @@ class PaymentSerializer(serializers.ModelSerializer):
         return value
 
 
+class OrderEventSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OrderEvent
+        fields = ['id', 'kind', 'status', 'note', 'technician', 'is_public', 'created_at']
+        read_only_fields = ['id', 'kind', 'created_at']
+
+
 class OrderSerializer(serializers.ModelSerializer):
     devices = DeviceSerializer(many=True, read_only=True)
     payments = PaymentSerializer(many=True, read_only=True)
+    events = OrderEventSerializer(many=True, read_only=True)
     display_id = serializers.ReadOnlyField()
     amount_paid = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     balance = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     quote_display_id = serializers.SerializerMethodField()
+    invoice = serializers.SerializerMethodField()
 
     class Meta:
         model = ServiceOrder
         fields = [
-            'id', 'display_id', 'client_name', 'client_document', 'client_phone',
+            'id', 'display_id', 'client_id', 'client_name', 'client_document', 'client_phone',
             'created_at', 'cost_total', 'amount_paid', 'balance', 'status',
             'signature', 'devices', 'payments', 'quote_display_id',
+            'tracking_code', 'events', 'invoice',
         ]
-        read_only_fields = ['id', 'created_at']
+        read_only_fields = ['id', 'client_id', 'created_at', 'tracking_code']
+
+    def get_invoice(self, order):
+        # Factura vigente (no anulada) de la orden. Se filtra en Python para aprovechar el prefetch.
+        active = next((i for i in order.invoices.all() if i.status == 'Emitida'), None)
+        return {'id': active.id, 'display_number': active.display_number} if active else None
 
     def get_quote_display_id(self, order):
         # Relación inversa uno a uno: sin cotización Django lanza RelatedObjectDoesNotExist,
@@ -147,3 +174,36 @@ class QuoteSerializer(serializers.ModelSerializer):
             'order_id', 'order_display_id', 'approved_at',
         ]
         read_only_fields = ['id', 'created_at', 'total_amount', 'order_id', 'approved_at']
+
+
+class InvoiceItemSerializer(serializers.ModelSerializer):
+    line_total = serializers.ReadOnlyField()
+
+    class Meta:
+        model = InvoiceItem
+        fields = ['id', 'description', 'quantity', 'unit_price', 'line_total']
+
+
+class InvoiceSerializer(serializers.ModelSerializer):
+    items = InvoiceItemSerializer(many=True, read_only=True)
+    display_number = serializers.ReadOnlyField()
+    order_display_id = serializers.ReadOnlyField(source='order.display_id', default=None)
+    # Pagos de la orden al momento de consultar la factura (no al emitirla).
+    order_amount_paid = serializers.SerializerMethodField()
+    order_balance = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Invoice
+        fields = [
+            'id', 'number', 'display_number', 'order_id', 'order_display_id', 'status',
+            'client_name', 'client_document', 'client_phone', 'client_email', 'client_address',
+            'tax_rate', 'subtotal', 'tax_amount', 'total', 'notes', 'items',
+            'order_amount_paid', 'order_balance', 'created_at', 'annulled_at',
+        ]
+        read_only_fields = fields
+
+    def get_order_amount_paid(self, invoice):
+        return str(invoice.order.amount_paid) if invoice.order else None
+
+    def get_order_balance(self, invoice):
+        return str(invoice.order.balance) if invoice.order else None

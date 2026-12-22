@@ -9,9 +9,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import services
-from .models import Client, Payment, Quote, ServiceOrder
+from .models import Client, Invoice, OrderEvent, Payment, Quote, ServiceOrder
 from .serializers import (
     ClientSerializer,
+    InvoiceSerializer,
+    OrderEventSerializer,
     OrderSerializer,
     OrderStatusSerializer,
     PaymentSerializer,
@@ -20,15 +22,27 @@ from .serializers import (
 
 
 class ClientViewSet(viewsets.ModelViewSet):
-    """Directorio de clientes. Borrar un cliente no toca sus órdenes: cada orden
-    conserva su propia copia de los datos del cliente."""
+    """Directorio de clientes. Borrar un cliente no borra sus órdenes: quedan sin cliente
+    y conservan su propia copia de los datos."""
     queryset = Client.objects.all().order_by('name')
     serializer_class = ClientSerializer
     http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
 
+    def perform_create(self, serializer):
+        services.link_unassigned_orders(serializer.save())
+
+    @action(detail=True, methods=['get'])
+    def orders(self, request, pk=None):
+        """Historial del cliente: sus órdenes, de la más reciente a la más antigua."""
+        client = self.get_object()
+        queryset = OrderViewSet.queryset.filter(client=client).order_by('-created_at')
+        return Response(OrderSerializer(queryset, many=True, context={'request': request}).data)
+
 
 class OrderViewSet(viewsets.ModelViewSet):
-    queryset = ServiceOrder.objects.all().select_related('quote').prefetch_related('devices__photos', 'payments')
+    queryset = ServiceOrder.objects.all().select_related('quote').prefetch_related(
+        'devices__photos', 'payments', 'events', 'invoices',
+    )
     serializer_class = OrderSerializer
     parser_classes = [MultiPartParser, JSONParser]
     http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
@@ -39,11 +53,14 @@ class OrderViewSet(viewsets.ModelViewSet):
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def partial_update(self, request, *args, **kwargs):
+        """Cambia el estado de la orden y lo deja registrado en la línea de tiempo."""
         instance = self.get_object()
         serializer = OrderStatusSerializer(instance, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(self.get_serializer(instance).data)
+        new_status = serializer.validated_data.get('status')
+        if new_status and new_status != instance.status:
+            services.add_order_event(instance, {'status': new_status})
+        return Response(self.get_serializer(self.get_object()).data)
 
     def perform_destroy(self, instance):
         # La cotización de origen (si la hay) vuelve a quedar pendiente de aprobación.
@@ -67,6 +84,50 @@ class OrderViewSet(viewsets.ModelViewSet):
         order = self.get_object()
         get_object_or_404(Payment, pk=payment_id, order=order).delete()
         return Response(self.get_serializer(self.get_object()).data)
+
+
+    @action(detail=True, methods=['post'])
+    def events(self, request, pk=None):
+        """Agrega una nota de seguimiento o un cambio de estado con nota. Devuelve la orden actualizada."""
+        services.add_order_event(self.get_object(), request.data)
+        return Response(self.get_serializer(self.get_object()).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['delete'], url_path=r'events/(?P<event_id>\d+)')
+    def delete_event(self, request, pk=None, event_id=None):
+        """Borra una nota. Los cambios de estado no se borran: son el historial de la reparación."""
+        order = self.get_object()
+        event = get_object_or_404(OrderEvent, pk=event_id, order=order)
+        if event.kind != 'note':
+            return Response(
+                {'detail': 'Los cambios de estado no se pueden borrar.'}, status=status.HTTP_400_BAD_REQUEST,
+            )
+        event.delete()
+        return Response(self.get_serializer(self.get_object()).data)
+
+
+class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
+    """Facturas: se emiten desde una orden y no se borran; para corregir una se anula y se emite otra."""
+    queryset = Invoice.objects.all().select_related('order').prefetch_related('items', 'order__payments')
+    serializer_class = InvoiceSerializer
+
+    def create(self, request, *args, **kwargs):
+        invoice = services.create_invoice_from_request(request.data)
+        return Response(self.get_serializer(self.get_queryset().get(pk=invoice.pk)).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'])
+    def annul(self, request, pk=None):
+        services.annul_invoice(self.get_object())
+        return Response(self.get_serializer(self.get_object()).data)
+
+
+class TrackView(APIView):
+    """Consulta pública del estado de una reparación por su código de seguimiento."""
+    def get(self, request, code):
+        order = get_object_or_404(
+            ServiceOrder.objects.prefetch_related('devices', 'payments', 'events'),
+            tracking_code=code.strip().upper(),
+        )
+        return Response(services.tracking_payload(order))
 
 
 class QuoteViewSet(viewsets.ModelViewSet):

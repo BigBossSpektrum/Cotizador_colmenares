@@ -1,6 +1,8 @@
 from django.contrib import admin
 
-from .models import Client, Device, DevicePhoto, Payment, Quote, QuoteItem, ServiceOrder
+from .models import (
+    Client, Device, DevicePhoto, Invoice, InvoiceItem, OrderEvent, Payment, Quote, QuoteItem, ServiceOrder,
+)
 
 
 class DevicePhotoInline(admin.TabularInline):
@@ -15,6 +17,16 @@ class DeviceInline(admin.StackedInline):
 
 class PaymentInline(admin.TabularInline):
     model = Payment
+    extra = 0
+
+
+class OrderEventInline(admin.TabularInline):
+    model = OrderEvent
+    extra = 0
+
+
+class InvoiceItemInline(admin.TabularInline):
+    model = InvoiceItem
     extra = 0
 
 
@@ -33,8 +45,8 @@ class ClientAdmin(admin.ModelAdmin):
 class ServiceOrderAdmin(admin.ModelAdmin):
     list_display = ('display_id', 'client_name', 'client_phone', 'status', 'cost_total', 'amount_paid', 'balance', 'created_at')
     list_filter = ('status',)
-    search_fields = ('client_name', 'client_document', 'client_phone')
-    inlines = [DeviceInline, PaymentInline]
+    search_fields = ('client_name', 'client_document', 'client_phone', 'tracking_code')
+    inlines = [DeviceInline, PaymentInline, OrderEventInline]
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related('payments')
@@ -51,3 +63,11 @@ class QuoteAdmin(admin.ModelAdmin):
     list_display = ('display_id', 'client_name', 'client_phone', 'total_amount', 'order', 'created_at')
     search_fields = ('client_name', 'client_document', 'client_phone')
     inlines = [QuoteItemInline]
+
+
+@admin.register(Invoice)
+class InvoiceAdmin(admin.ModelAdmin):
+    list_display = ('display_number', 'client_name', 'order', 'status', 'total', 'created_at')
+    list_filter = ('status',)
+    search_fields = ('client_name', 'client_document', 'number')
+    inlines = [InvoiceItemInline]

@@ -15,6 +15,43 @@ const TECH_BRANDS = [
   "OPPO", "Honor", "Sony", "Nintendo", "MSI", "Otra / Genérica"
 ];
 
+// Estados de la reparación, en el orden del flujo del taller. `label` es el texto corto
+// de la interfaz; `value` es lo que guarda el servidor.
+const ORDER_STATUSES = [
+  { value: 'Recibido', label: 'Recibido', badge: 'bg-amber-100 text-amber-800 border-amber-300' },
+  { value: 'En Diagnóstico', label: 'En Diagnóstico', badge: 'bg-purple-100 text-purple-800 border-purple-300' },
+  { value: 'Esperando Aprobación', label: 'Esperando Aprobación', badge: 'bg-orange-100 text-orange-800 border-orange-300' },
+  { value: 'Esperando Repuesto', label: 'Esperando Repuesto', badge: 'bg-rose-100 text-rose-800 border-rose-300' },
+  { value: 'En Reparación', label: 'En Proceso', badge: 'bg-blue-100 text-blue-800 border-blue-300' },
+  { value: 'Listo', label: 'Listo', badge: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
+  { value: 'Entregado', label: 'Entregado', badge: 'bg-slate-100 text-slate-700 border-slate-300' },
+];
+
+function statusBadgeClass(status) {
+  return (ORDER_STATUSES.find(s => s.value === status) || ORDER_STATUSES[0]).badge;
+}
+
+function statusOptionsHtml(selected) {
+  return ORDER_STATUSES.map(s =>
+    `<option value="${s.value}" ${s.value === selected ? 'selected' : ''}>● ${s.label}</option>`
+  ).join('');
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+  ));
+}
+
+function formatDateTime(iso) {
+  const d = iso ? new Date(iso) : new Date();
+  return d.toLocaleDateString('es-CO') + ' ' + d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatCOP(value) {
+  return `$${(Number(value) || 0).toLocaleString('es-CO')}`;
+}
+
 const LOGO_BASE64 = "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 500 150' width='500' height='150'%3E%3Cg transform='translate(10, 10)'%3E%3Cpath d='M 60 5 L 110 30 L 110 85 C 110 115 60 135 60 135 C 60 135 10 115 10 85 L 10 30 Z' stroke='%231C4773' stroke-width='8' stroke-linejoin='round' fill='none'/%3E%3Cpath d='M 30 35 L 55 35 M 30 50 L 45 50 M 30 65 L 40 65 M 30 80 L 50 80' stroke='%231C4773' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='55' cy='35' r='4' fill='%231C4773'/%3E%3Ccircle cx='45' cy='50' r='4' fill='%231C4773'/%3E%3Ccircle cx='40' cy='65' r='4' fill='%231C4773'/%3E%3Ccircle cx='50' cy='80' r='4' fill='%231C4773'/%3E%3Cpath d='M 90 40 L 75 55 M 90 55 L 80 65 M 90 70 L 70 90' stroke='%231C4773' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='75' cy='55' r='4' fill='%231C4773'/%3E%3Ccircle cx='80' cy='65' r='4' fill='%231C4773'/%3E%3Cpath d='M 35 65 L 60 90 L 95 45' stroke='%231C4773' stroke-width='12' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='60' cy='68' r='12' fill='%23F27521'/%3E%3Cpath d='M 54 68 L 58 72 L 66 64' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3Ctext x='145' y='92' font-family='Montserrat, sans-serif' font-weight='900' font-size='52' fill='%23F27521'%3EInRepair%3C/text%3E%3Ctext x='365' y='92' font-family='Montserrat, sans-serif' font-weight='900' font-size='52' fill='%231C4773'%3ETech%3C/text%3E%3C/svg%3E";
 
 // Navegadores sin soporte de dvh (Android/iOS antiguos): el alto visible real
@@ -32,6 +69,14 @@ let quotes = [];
 let clients = [];
 let editingClientId = null;
 let pendingQuoteId = null; // cotización que se aprueba al guardar la orden en curso
+let invoices = [];
+// Historial de cliente abierto: ids de sus órdenes (los datos salen de `orders`, así los
+// modales de pagos, seguimiento y factura lo mantienen al día).
+let clientHistory = { clientId: null, orderIds: new Set(), filter: 'all' };
+let activeTrackingOrderId = null;
+let activeInvoiceOrderId = null;
+let invoiceItemCounter = 0;
+const TECHNICIAN_KEY = 'inrepair_technician_name';
 
 let currentFilter = 'Todos';
 let activeItemForModal = null;
@@ -47,13 +92,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   const logoImg = document.getElementById('pdf-logo-img');
   if (logoImg) logoImg.src = LOGO_BASE64;
 
-  ensureServerConfiguredOnStartup();
-
   addDeviceBlock();
   addQuoteItemBlock();
   initSignaturePad();
 
-  await Promise.all([refreshOrders(), refreshQuotes(), refreshClients()]);
+  // Sin servidor se queda abierto el modal de IP; los datos se cargan al guardarla.
+  if (!(await ensureServerConfiguredOnStartup())) return;
+
+  await Promise.all([refreshOrders(), refreshQuotes(), refreshClients(), refreshInvoices()]);
   updateStats();
 });
 
@@ -61,6 +107,7 @@ function onServerConfigSaved() {
   refreshOrders();
   refreshQuotes();
   refreshClients();
+  refreshInvoices();
   updateStats();
 }
 
@@ -94,6 +141,19 @@ function normalizeOrder(o) {
     status: o.status,
     quoteDisplayId: o.quote_display_id || null,
     signature: o.signature || null,
+    clientId: o.client_id || null,
+    trackingCode: o.tracking_code || '',
+    events: (o.events || []).map(e => ({
+      id: e.id,
+      kind: e.kind,
+      status: e.status,
+      note: e.note,
+      technician: e.technician,
+      isPublic: e.is_public,
+      date: formatDateTime(e.created_at),
+    })),
+    // Factura vigente de la orden: {id, display_number} o null.
+    invoice: o.invoice || null,
     devices: (o.devices || []).map(d => ({
       category: d.category,
       brand: d.brand,
@@ -138,9 +198,52 @@ async function refreshOrders() {
     const data = await fetchOrders();
     orders = data.map(normalizeOrder);
     renderOrders();
+    renderClientHistory();
     updateOrderIdBadge();
   } catch (e) {
     console.error('No se pudieron cargar las órdenes:', e);
+  }
+}
+
+function normalizeInvoice(inv) {
+  return {
+    id: inv.id,
+    number: inv.number,
+    displayId: inv.display_number,
+    date: formatDateTime(inv.created_at),
+    status: inv.status,
+    orderId: inv.order_id || null,
+    orderDisplayId: inv.order_display_id || null,
+    clientName: inv.client_name,
+    clientDoc: inv.client_document,
+    clientPhone: inv.client_phone,
+    clientEmail: inv.client_email,
+    clientAddress: inv.client_address,
+    taxRate: parseFloat(inv.tax_rate) || 0,
+    subtotal: parseFloat(inv.subtotal) || 0,
+    taxAmount: parseFloat(inv.tax_amount) || 0,
+    total: parseFloat(inv.total) || 0,
+    notes: inv.notes,
+    // Pagos de la orden al consultar (null si la orden se borró).
+    orderPaid: inv.order_amount_paid === null ? null : parseFloat(inv.order_amount_paid) || 0,
+    orderBalance: inv.order_balance === null ? null : parseFloat(inv.order_balance) || 0,
+    annulledAt: inv.annulled_at ? formatDateTime(inv.annulled_at) : null,
+    items: (inv.items || []).map(it => ({
+      desc: it.description,
+      qty: it.quantity,
+      price: parseFloat(it.unit_price) || 0,
+      total: parseFloat(it.line_total) || 0,
+    })),
+  };
+}
+
+async function refreshInvoices() {
+  try {
+    const data = await fetchInvoices();
+    invoices = data.map(normalizeInvoice);
+    renderInvoices();
+  } catch (e) {
+    console.error('No se pudieron cargar las facturas:', e);
   }
 }
 
@@ -227,7 +330,8 @@ function switchTab(tabId) {
   const activeSection = document.getElementById(`tab-${tabId}`);
   if (activeSection) activeSection.classList.remove('hidden');
 
-  const activeNav = document.getElementById(`nav-${tabId}`);
+  // El historial de un cliente es parte de la pestaña Clientes.
+  const activeNav = document.getElementById(`nav-${tabId === 'cliente-historial' ? 'clientes' : tabId}`);
   if (activeNav) {
     activeNav.classList.remove('text-slate-400');
     activeNav.classList.add('text-brandOrange');
@@ -238,6 +342,7 @@ function switchTab(tabId) {
   }
   if (tabId === 'historial') {
     refreshOrders();
+    refreshInvoices();
   }
   if (tabId === 'clientes') {
     refreshClients();
@@ -460,7 +565,7 @@ async function handleFormSubmit(e) {
     const costTotal = parseFloat(document.getElementById('cost-total').value) || 0;
     const costAdvance = parseFloat(document.getElementById('cost-advance').value) || 0;
     if (costAdvance > costTotal) {
-      alert('El abono inicial no puede ser mayor que el presupuesto total.');
+      notify('El abono inicial no puede ser mayor que el presupuesto total.', 'warning');
       return;
     }
 
@@ -527,7 +632,7 @@ async function handleFormSubmit(e) {
 
     openPdfModal(newOrder, 'order');
   } catch (err) {
-    alert(`No se pudo guardar la orden: ${err.message}`);
+    notifyError(`No se pudo guardar la orden: ${err.message}`);
   } finally {
     if (submitBtn) submitBtn.disabled = false;
   }
@@ -577,7 +682,7 @@ async function handleQuoteSubmit(e) {
 
     openPdfModal(newQuote, 'quote');
   } catch (err) {
-    alert(`No se pudo guardar la cotización: ${err.message}`);
+    notifyError(`No se pudo guardar la cotización: ${err.message}`);
   } finally {
     if (submitBtn) submitBtn.disabled = false;
   }
@@ -610,10 +715,8 @@ function renderOrders() {
 
   container.innerHTML = filtered.map(o => {
     const balance = (o.costTotal || 0) - (o.costAdvance || 0);
-    let badgeColor = 'bg-amber-100 text-amber-800 border-amber-300';
-    if (o.status === 'En Reparación') badgeColor = 'bg-blue-100 text-blue-800 border-blue-300';
-    if (o.status === 'Listo') badgeColor = 'bg-emerald-100 text-emerald-800 border-emerald-300';
-    if (o.status === 'Entregado') badgeColor = 'bg-slate-100 text-slate-700 border-slate-300';
+    const badgeColor = statusBadgeClass(o.status);
+    const lastNote = [...(o.events || [])].reverse().find(e => e.note);
 
     return `
       <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200 space-y-2">
@@ -649,11 +752,8 @@ function renderOrders() {
         </div>
 
         <div class="flex gap-2 pt-1 items-center">
-          <select onchange="updateOrderStatus(${o.id}, this.value)" class="text-xs bg-slate-100 border border-slate-300 rounded-lg px-2 py-1 font-bold text-slate-700 focus:outline-none">
-            <option value="Recibido" ${o.status === 'Recibido' ? 'selected' : ''}>● Recibido</option>
-            <option value="En Reparación" ${o.status === 'En Reparación' ? 'selected' : ''}>● En Proceso</option>
-            <option value="Listo" ${o.status === 'Listo' ? 'selected' : ''}>● Listo</option>
-            <option value="Entregado" ${o.status === 'Entregado' ? 'selected' : ''}>● Entregado</option>
+          <select onchange="updateOrderStatus(${o.id}, this.value)" class="text-xs bg-slate-100 border border-slate-300 rounded-lg px-2 py-1 font-bold text-slate-700 focus:outline-none max-w-[42%]">
+            ${statusOptionsHtml(o.status)}
           </select>
           <button type="button" onclick='openPdfModalById(${o.id}, "order")' class="flex-1 bg-brandBlue text-white text-xs py-1 rounded-lg font-bold hover:bg-slate-800 transition flex items-center justify-center gap-1">
             <i class="fa-solid fa-file-invoice"></i> Ver PDF / Enviar
@@ -668,6 +768,14 @@ function renderOrders() {
             <i class="fa-solid fa-trash-can"></i>
           </button>
         </div>
+
+        <div class="flex gap-2">
+          <button type="button" onclick="openTrackingModal(${o.id})" class="flex-1 bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs py-1 rounded-lg font-bold hover:bg-indigo-100 transition flex items-center justify-center gap-1" title="Línea de tiempo, notas del técnico y enlace para el cliente">
+            <i class="fa-solid fa-route"></i> Seguimiento <span class="text-[10px] font-semibold text-indigo-400">(${(o.events || []).length})</span>
+          </button>
+          ${billingButtonHtml(o, balance)}
+        </div>
+        ${lastNote ? `<p class="text-[10px] text-slate-500 truncate"><i class="fa-solid fa-comment-dots text-indigo-400 mr-1"></i>${lastNote.date}: ${escapeHtml(lastNote.note)}</p>` : ''}
       </div>
     `;
   }).join('');
@@ -687,8 +795,7 @@ function sendQuickWhatsAppReady(orderId) {
   const o = orders.find(item => item.id === orderId);
   if (!o) return;
 
-  let cleanPhone = o.clientPhone.replace(/\D/g, '');
-  if (cleanPhone.length === 10) cleanPhone = '57' + cleanPhone;
+  const cleanPhone = whatsAppPhone(contactPhone(o));
 
   const balance = (o.costTotal || 0) - (o.costAdvance || 0);
   const msg = `*¡Hola ${o.clientName}!* 🎉\n` +
@@ -697,6 +804,7 @@ function sendQuickWhatsAppReady(orderId) {
         `🪪 *Doc/NIT:* ${o.clientDoc || 'N/A'}\n` +
         `📱 *Equipo:* ${(o.devices || []).map(d => `${d.brand}${d.model}`).join(', ')}\n` +
         `💵 *Saldo a Cancelar:* $${balance.toLocaleString('es-CO')} COP\n\n` +
+        trackingLine(o) +
         `Puedes pasar a retirarlo en nuestra sede:\n` +
         `📍 Cra 15 # 78-33 Unilago lc 2-254 Almacolor, Bogotá.\n\n` +
         `¡Te esperamos! PBX/WhatsApp: 350 576 5007`;
@@ -760,13 +868,10 @@ function setFilter(filter, btnElement) {
 
 async function updateOrderStatus(orderId, newStatus) {
   try {
-    await updateOrderStatusApi(orderId, newStatus);
-    const order = orders.find(o => o.id === orderId);
-    if (order) order.status = newStatus;
-    renderOrders();
-    updateStats();
+    // El servidor devuelve la orden con el cambio ya registrado en la línea de tiempo.
+    replaceOrder(await updateOrderStatusApi(orderId, newStatus));
   } catch (err) {
-    alert(`No se pudo actualizar el estado: ${err.message}`);
+    notifyError(`No se pudo actualizar el estado: ${err.message}`);
     renderOrders();
   }
 }
@@ -774,15 +879,40 @@ async function updateOrderStatus(orderId, newStatus) {
 async function deleteOrder(orderId) {
   const order = orders.find(o => o.id === orderId);
   if (!order) return;
-  if (!confirm(`¿Estás seguro de que deseas eliminar la Orden #${order.displayId}?`)) return;
+  // El aviso dice exactamente qué se pierde y qué se conserva.
+  const loses = [`${(order.devices || []).length} equipo(s) con sus fotos y la firma`];
+  if ((order.payments || []).length > 0) {
+    loses.push(`${order.payments.length} pago(s) por ${formatCOP(order.costAdvance)} COP (dejan de contar en el Resumen)`);
+  }
+  loses.push(`El seguimiento (${(order.events || []).length} movimiento(s)) y su enlace para el cliente`);
+  const keeps = [];
+  if (order.invoice) keeps.push(`La factura ${order.invoice.display_number} (queda como "Orden eliminada")`);
+  if (order.quoteDisplayId) keeps.push(`La Cotización #${order.quoteDisplayId} vuelve a quedar pendiente`);
+  const list = items => `<ul style="text-align:left;margin:4px 0 12px;padding-left:22px;list-style:disc;font-size:0.95em">${items.map(i => `<li>${escapeHtml(i)}</li>`).join('')}</ul>`;
+  const confirmed = await confirmDialog({
+    title: `¿Eliminar la Orden #${order.displayId}?`,
+    html: `<p style="margin:0 0 8px">${escapeHtml(order.clientName)}</p>`
+      + `<p style="text-align:left;margin:0;font-weight:700">Se borra para siempre:</p>${list(loses)}`
+      + (keeps.length ? `<p style="text-align:left;margin:0;font-weight:700">Se conserva:</p>${list(keeps)}` : '')
+      + `<p style="margin:0;font-weight:700;color:#BE123C">Esta acción no se puede deshacer.</p>`,
+    confirmText: 'Sí, eliminar orden',
+    danger: true,
+  });
+  if (!confirmed) return;
 
   try {
     await deleteOrderApi(orderId);
     orders = orders.filter(o => o.id !== orderId);
+    clientHistory.orderIds.delete(orderId);
     renderOrders();
+    renderClientHistory();
     updateStats();
+    // Contadores de clientes, cotización que vuelve a pendiente y factura sin orden.
+    refreshClients();
+    if (order.quoteDisplayId) refreshQuotes();
+    if (order.invoice) refreshInvoices();
   } catch (err) {
-    alert(`No se pudo eliminar la orden: ${err.message}`);
+    notifyError(`No se pudo eliminar la orden: ${err.message}`);
   }
 }
 
@@ -847,7 +977,10 @@ function normalizeClient(c) {
     address: c.address || '',
     notes: c.notes || '',
     ordersCount: c.orders_count || 0,
+    ordersInShop: c.orders_in_shop || 0,
+    lastOrderAt: c.last_order_at ? new Date(c.last_order_at) : null,
     pendingBalance: parseFloat(c.pending_balance) || 0,
+    createdAt: c.created_at ? new Date(c.created_at) : null,
   };
 }
 
@@ -891,12 +1024,12 @@ function renderClients() {
           <p class="text-[10px] text-slate-500 font-semibold">Doc/NIT: ${escapeHtml(c.doc || 'N/A')}</p>
         </div>
         <div class="text-right shrink-0">
-          <span class="block text-[10px] font-bold text-slate-500">${c.ordersCount} orden${c.ordersCount === 1 ? '' : 'es'}</span>
           ${c.pendingBalance > 0
             ? `<span class="block font-extrabold text-brandOrange">Debe: $${c.pendingBalance.toLocaleString('es-CO')}</span>`
             : `<span class="block font-bold text-emerald-600 text-[10px]">Al día</span>`}
         </div>
       </div>
+      <p class="text-[11px] font-semibold text-slate-600">${clientOrdersSummary(c)}</p>
       <div class="text-[11px] text-slate-600 space-y-0.5">
         <p><i class="fa-solid fa-phone text-brandOrange w-4"></i>${escapeHtml(c.phone)}</p>
         ${c.email ? `<p class="truncate"><i class="fa-solid fa-envelope text-brandBlue w-4"></i>${escapeHtml(c.email)}</p>` : ''}
@@ -904,11 +1037,11 @@ function renderClients() {
         ${c.notes ? `<p class="italic text-slate-500"><i class="fa-solid fa-note-sticky text-slate-400 w-4"></i>${escapeHtml(c.notes)}</p>` : ''}
       </div>
       <div class="flex gap-1.5 pt-1">
-        <button type="button" onclick="startNewOrderForClient(${c.id})" class="flex-1 bg-brandOrange text-white py-1 rounded-lg font-bold hover:bg-orange-600 transition" title="Crear una orden con los datos de este cliente">
-          <i class="fa-solid fa-square-plus mr-1"></i>Nueva orden
+        <button type="button" onclick="openClientHistory(${c.id})" class="flex-1 bg-brandBlue text-white py-1.5 rounded-lg font-bold hover:bg-slate-800 transition" title="Ver todas las órdenes y la cuenta de este cliente">
+          <i class="fa-solid fa-clock-rotate-left mr-1"></i>Historial
         </button>
-        <button type="button" onclick="showClientOrders(${c.id})" class="flex-1 bg-brandBlue text-white py-1 rounded-lg font-bold hover:bg-slate-800 transition" title="Ver las órdenes de este cliente">
-          <i class="fa-solid fa-list-check mr-1"></i>Órdenes
+        <button type="button" onclick="startNewOrderForClient(${c.id})" class="flex-1 bg-brandOrange text-white py-1.5 rounded-lg font-bold hover:bg-orange-600 transition" title="Crear una orden con los datos de este cliente">
+          <i class="fa-solid fa-square-plus mr-1"></i>Nueva orden
         </button>
         <button type="button" onclick="editClient(${c.id})" class="bg-slate-200 text-slate-700 px-2.5 py-1 rounded-lg font-bold hover:bg-slate-300" title="Editar cliente">
           <i class="fa-solid fa-pen"></i>
@@ -968,7 +1101,7 @@ async function handleClientSubmit(e) {
     resetClientForm();
     await refreshClients();
   } catch (err) {
-    alert(`No se pudo guardar el cliente: ${err.message}`);
+    notifyError(`No se pudo guardar el cliente: ${err.message}`);
   } finally {
     submitBtn.disabled = false;
   }
@@ -977,14 +1110,19 @@ async function handleClientSubmit(e) {
 async function deleteClient(clientId) {
   const c = clients.find(item => item.id === clientId);
   if (!c) return;
-  if (!confirm(`¿Eliminar a ${c.name} del directorio? Sus órdenes y cotizaciones no se borran.`)) return;
+  if (!(await confirmDialog({
+    title: `¿Eliminar a ${c.name}?`,
+    text: 'Se quita del directorio. Sus órdenes y cotizaciones no se borran.',
+    confirmText: 'Sí, eliminar cliente',
+    danger: true,
+  }))) return;
 
   try {
     await deleteClientApi(clientId);
     if (editingClientId === clientId) resetClientForm();
     await refreshClients();
   } catch (err) {
-    alert(`No se pudo eliminar el cliente: ${err.message}`);
+    notifyError(`No se pudo eliminar el cliente: ${err.message}`);
   }
 }
 
@@ -1000,13 +1138,516 @@ function startNewOrderForClient(clientId) {
   switchTab('nueva-orden');
 }
 
-function showClientOrders(clientId) {
+function formatShortDate(date) {
+  return date.toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function clientOrdersSummary(c) {
+  if (c.ordersCount === 0) return 'Sin órdenes registradas';
+  const parts = [`${c.ordersCount} ${c.ordersCount === 1 ? 'orden' : 'órdenes'}`];
+  if (c.ordersInShop > 0) parts.push(`${c.ordersInShop} en taller`);
+  if (c.lastOrderAt) parts.push(`última: ${formatShortDate(c.lastOrderAt)}`);
+  return parts.join(' · ');
+}
+
+// --- HISTORIAL DEL CLIENTE: todas sus órdenes con el resumen de su cuenta. ---
+
+const CLIENT_HISTORY_FILTERS = [
+  { key: 'all', label: 'Todas', test: () => true },
+  { key: 'shop', label: 'En taller', test: o => o.status !== 'Entregado' },
+  { key: 'delivered', label: 'Entregadas', test: o => o.status === 'Entregado' },
+  { key: 'owes', label: 'Con saldo', test: o => (o.costTotal || 0) - (o.costAdvance || 0) > 0 },
+];
+
+async function openClientHistory(clientId) {
   const c = clients.find(item => item.id === clientId);
   if (!c) return;
-  const search = document.getElementById('search-input');
-  if (search) search.value = c.doc || c.name;
-  setFilter('Todos', document.querySelector('.filter-btn'));
-  switchTab('historial');
+  clientHistory = { clientId, orderIds: new Set(), filter: 'all', loading: true };
+  switchTab('cliente-historial');
+  document.querySelector('main').scrollTop = 0;
+  renderClientHistory();
+  try {
+    // Se refrescan las órdenes para que la vista y los modales trabajen sobre lo último.
+    const [clientOrders] = await Promise.all([fetchClientOrdersApi(clientId), refreshOrders(), refreshInvoices()]);
+    if (clientHistory.clientId !== clientId) return; // el usuario ya abrió otro cliente
+    clientHistory.orderIds = new Set(clientOrders.map(o => o.id));
+  } catch (err) {
+    notifyError(`No se pudo cargar el historial: ${err.message}`);
+  }
+  clientHistory.loading = false;
+  renderClientHistory();
+}
+
+function closeClientHistory() {
+  clientHistory = { clientId: null, orderIds: new Set(), filter: 'all' };
+  switchTab('clientes');
+}
+
+function setClientHistoryFilter(key) {
+  clientHistory.filter = key;
+  renderClientHistory();
+}
+
+function renderClientHistory() {
+  const view = document.getElementById('tab-cliente-historial');
+  if (!view || clientHistory.clientId === null) return;
+  const c = clients.find(item => item.id === clientHistory.clientId);
+  if (!c) return;
+
+  const clientOrders = orders
+    .filter(o => clientHistory.orderIds.has(o.id))
+    .sort((a, b) => new Date(b.isoDate) - new Date(a.isoDate));
+  const balanceOf = o => (o.costTotal || 0) - (o.costAdvance || 0);
+  const owing = clientOrders.filter(o => balanceOf(o) > 0);
+  const inShop = clientOrders.filter(o => o.status !== 'Entregado').length;
+  const total = clientOrders.reduce((sum, o) => sum + (o.costTotal || 0), 0);
+  const paid = clientOrders.reduce((sum, o) => sum + (o.costAdvance || 0), 0);
+  const paymentsCount = clientOrders.reduce((sum, o) => sum + (o.payments || []).length, 0);
+  const invoicesCount = clientOrders.filter(o => o.invoice).length;
+  const balance = total - paid;
+
+  document.getElementById('ch-name').innerText = c.name;
+  document.getElementById('ch-contact').innerHTML = `
+    <p>Doc/NIT: <strong>${escapeHtml(c.doc || 'N/A')}</strong></p>
+    <p>Celular: <strong>${escapeHtml(c.phone)}</strong>${c.email ? ` · ${escapeHtml(c.email)}` : ''}</p>
+    ${c.address ? `<p>${escapeHtml(c.address)}</p>` : ''}
+    <p class="text-[11px] text-slate-500 pt-1">${c.createdAt ? `Cliente desde ${formatShortDate(c.createdAt)}` : ''}${c.notes ? `${c.createdAt ? ' · ' : ''}${escapeHtml(c.notes)}` : ''}</p>
+  `;
+
+  const stat = (label, value, detail, tone = 'normal') => {
+    const box = tone === 'warn' ? 'bg-orange-50 border-orange-300' : 'bg-white border-slate-200';
+    const color = { normal: 'text-brandBlue', good: 'text-emerald-700', warn: 'text-orange-700' }[tone];
+    return `
+      <div class="${box} border rounded-xl p-3">
+        <p class="text-[10px] font-extrabold uppercase ${tone === 'warn' ? 'text-orange-800' : 'text-slate-500'}">${label}</p>
+        <p class="text-lg font-black ${color}">${value}</p>
+        <p class="text-[11px] font-semibold ${tone === 'warn' ? 'text-orange-800' : 'text-slate-600'}">${detail}</p>
+      </div>`;
+  };
+  document.getElementById('ch-summary').innerHTML =
+    stat('Órdenes', clientOrders.length, inShop > 0 ? `${inShop} en el taller` : 'Ninguna en el taller') +
+    stat('Total servicios', formatCOP(total), `${invoicesCount} factura${invoicesCount === 1 ? '' : 's'} emitida${invoicesCount === 1 ? '' : 's'}`) +
+    stat('Pagado', formatCOP(paid), `${paymentsCount} pago${paymentsCount === 1 ? '' : 's'}`, 'good') +
+    (balance > 0
+      ? stat('Saldo pendiente', formatCOP(balance), owing.length === 1 ? `Orden #${owing[0].displayId}` : `${owing.length} órdenes`, 'warn')
+      : stat('Saldo pendiente', '$0', 'Al día', 'good'));
+
+  document.getElementById('ch-filters').innerHTML = CLIENT_HISTORY_FILTERS.map(f => {
+    const on = f.key === clientHistory.filter;
+    const count = clientOrders.filter(f.test).length;
+    return `<button type="button" onclick="setClientHistoryFilter('${f.key}')" aria-pressed="${on}"
+      class="px-3 py-1.5 rounded-lg text-xs font-extrabold border ${on ? 'bg-brandBlue text-white border-brandBlue' : 'bg-white text-slate-700 border-slate-300'}">${f.label} (${count})</button>`;
+  }).join('');
+
+  const list = document.getElementById('ch-orders');
+  const filter = CLIENT_HISTORY_FILTERS.find(f => f.key === clientHistory.filter) || CLIENT_HISTORY_FILTERS[0];
+  const visible = clientOrders.filter(filter.test);
+  if (clientHistory.loading) {
+    list.innerHTML = `<p class="text-center text-xs font-semibold text-slate-400 py-6">Cargando historial...</p>`;
+  } else if (visible.length === 0) {
+    list.innerHTML = `<p class="text-center text-xs font-semibold text-slate-400 py-6">${clientOrders.length === 0 ? 'Este cliente aún no tiene órdenes.' : 'No hay órdenes con este filtro.'}</p>`;
+  } else {
+    list.innerHTML = visible.map(o => {
+      const bal = balanceOf(o);
+      const lastNote = [...(o.events || [])].reverse().find(e => e.note);
+      return `
+        <article class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
+          <div class="flex justify-between items-start gap-2">
+            <div class="space-y-1">
+              <p class="font-black text-brandBlue text-sm">Orden #${o.displayId}</p>
+              <span class="text-[10px] ${statusBadgeClass(o.status)} border px-2 py-0.5 rounded-md font-bold">${escapeHtml(o.status)}</span>
+            </div>
+            <span class="text-[11px] font-semibold text-slate-500 whitespace-nowrap">${o.date}</span>
+          </div>
+          <div class="bg-slate-50 border border-slate-100 rounded-xl px-2.5 py-2 space-y-1">
+            ${(o.devices || []).map(d => `
+              <div>
+                <p class="text-xs font-extrabold text-slate-700">${escapeHtml(d.brand)} ${escapeHtml(d.model)} · ${escapeHtml(d.category)}</p>
+                <p class="text-[11px] font-semibold text-slate-500">${escapeHtml(d.issue)}</p>
+              </div>`).join('')}
+          </div>
+          <div class="grid grid-cols-3 gap-1.5 text-center">
+            <div><p class="text-[10px] font-bold text-slate-500">Total</p><p class="text-xs font-extrabold text-brandBlue">${formatCOP(o.costTotal)}</p></div>
+            <div><p class="text-[10px] font-bold text-slate-500">Pagado</p><p class="text-xs font-extrabold text-emerald-700">${formatCOP(o.costAdvance)}</p></div>
+            <div><p class="text-[10px] font-bold text-slate-500">Saldo</p><p class="text-xs font-extrabold ${bal > 0 ? 'text-orange-700' : 'text-emerald-700'}">${formatCOP(bal)}</p></div>
+          </div>
+          ${lastNote ? `<p class="text-[11px] font-semibold text-slate-600 border-t border-slate-100 pt-2">Último avance: ${escapeHtml(lastNote.note)}</p>` : ''}
+          <div class="flex gap-1.5">
+            <button type="button" onclick="openTrackingModal(${o.id})" class="flex-1 bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs py-1.5 rounded-lg font-bold hover:bg-indigo-100">
+              <i class="fa-solid fa-route mr-1"></i>Seguimiento
+            </button>
+            ${billingButtonHtml(o, bal)}
+            <button type="button" onclick='openPdfModalById(${o.id}, "order")' aria-label="Ver PDF de la orden" title="Ver PDF de la orden" class="bg-brandBlue text-white text-xs px-3 rounded-lg font-bold hover:bg-slate-800">
+              <i class="fa-solid fa-file-lines"></i>
+            </button>
+            <button type="button" onclick="deleteOrder(${o.id})" aria-label="Eliminar orden #${o.displayId}" title="Eliminar orden" class="bg-rose-50 text-rose-600 border border-rose-200 text-xs px-3 rounded-lg font-bold hover:bg-rose-100">
+              <i class="fa-solid fa-trash-can"></i>
+            </button>
+          </div>
+        </article>`;
+    }).join('');
+  }
+
+  const firstName = (c.name || '').split(/\s+/)[0];
+  document.getElementById('ch-new-order-label').innerText = `Nueva orden para ${firstName}`;
+}
+
+function startNewOrderFromHistory() {
+  if (clientHistory.clientId !== null) startNewOrderForClient(clientHistory.clientId);
+}
+
+// --- SEGUIMIENTO: línea de tiempo de la reparación (cambios de estado y notas del técnico)
+// y enlace público para que el cliente consulte el estado de su equipo. ---
+
+function trackingUrl(order) {
+  if (!order || !order.trackingCode) return '';
+  // En la app Android la página no la sirve Django: el enlace apunta al servidor configurado.
+  const base = getServerBaseUrl() || window.location.origin;
+  return `${base}/seguimiento.html?c=${order.trackingCode}`;
+}
+
+function trackingLine(order) {
+  const url = trackingUrl(order);
+  return url ? `🔎 *Sigue tu reparación:* ${url}\n(Código: ${order.trackingCode})\n\n` : '';
+}
+
+function openTrackingModal(orderId) {
+  const order = orders.find(o => o.id === orderId);
+  if (!order) return;
+  activeTrackingOrderId = orderId;
+  document.getElementById('tracking-note').value = '';
+  document.getElementById('tracking-public').checked = true;
+  try {
+    document.getElementById('tracking-technician').value = localStorage.getItem(TECHNICIAN_KEY) || '';
+  } catch (e) { /* sin localStorage */ }
+  document.getElementById('tracking-status').innerHTML = statusOptionsHtml(order.status);
+  renderTrackingModal();
+  document.getElementById('tracking-modal').classList.remove('hidden');
+}
+
+function closeTrackingModal() {
+  document.getElementById('tracking-modal').classList.add('hidden');
+  activeTrackingOrderId = null;
+}
+
+function renderTrackingModal() {
+  const order = orders.find(o => o.id === activeTrackingOrderId);
+  if (!order) return;
+
+  document.getElementById('tracking-order-label').innerText = `Orden #${order.displayId} - ${order.clientName}`;
+  const badge = document.getElementById('tracking-status-badge');
+  badge.className = `text-[10px] ${statusBadgeClass(order.status)} border px-2 py-0.5 rounded-md font-bold`;
+  badge.innerText = order.status;
+  document.getElementById('tracking-code').innerText = order.trackingCode || '--';
+  document.getElementById('tracking-link').value = trackingUrl(order);
+
+  const list = document.getElementById('tracking-timeline');
+  const events = [...(order.events || [])].reverse(); // lo más reciente arriba
+  if (events.length === 0) {
+    list.innerHTML = `<p class="text-[11px] text-slate-400 italic text-center py-2">Sin movimientos registrados.</p>`;
+    return;
+  }
+  list.innerHTML = events.map(e => `
+    <div class="relative pl-5 pb-3 border-l-2 ${e.kind === 'status' ? 'border-indigo-300' : 'border-slate-200'} last:pb-0">
+      <span class="absolute -left-[7px] top-0.5 w-3 h-3 rounded-full ${e.kind === 'status' ? 'bg-indigo-500' : 'bg-slate-300'}"></span>
+      <div class="flex justify-between items-start gap-2">
+        <div class="min-w-0">
+          ${e.kind === 'status'
+            ? `<span class="text-[10px] ${statusBadgeClass(e.status)} border px-1.5 py-0.5 rounded font-bold">${escapeHtml(e.status)}</span>`
+            : `<span class="text-[10px] font-bold text-slate-600"><i class="fa-solid fa-comment-dots text-indigo-400 mr-1"></i>Nota</span>`}
+          ${e.isPublic ? '' : `<span class="text-[9px] bg-slate-800 text-white px-1.5 py-0.5 rounded ml-1" title="El cliente no ve esta nota">Interna</span>`}
+          ${e.note ? `<p class="text-[11px] text-slate-700 mt-1 whitespace-pre-line break-words">${escapeHtml(e.note)}</p>` : ''}
+          <span class="block text-[10px] text-slate-400 mt-0.5">${e.date}${e.technician ? ` • ${escapeHtml(e.technician)}` : ''}</span>
+        </div>
+        ${e.kind === 'note' ? `
+        <button type="button" onclick="deleteTrackingEvent(${e.id})" class="text-rose-400 hover:text-rose-600 px-1 text-xs shrink-0" title="Eliminar nota">
+          <i class="fa-solid fa-trash-can"></i>
+        </button>` : ''}
+      </div>
+    </div>
+  `).join('');
+}
+
+async function submitTrackingEvent() {
+  if (activeTrackingOrderId === null) return;
+  const technician = document.getElementById('tracking-technician').value.trim();
+  try {
+    localStorage.setItem(TECHNICIAN_KEY, technician);
+  } catch (e) { /* sin localStorage */ }
+
+  const btn = document.getElementById('tracking-submit-btn');
+  btn.disabled = true;
+  try {
+    const raw = await addOrderEventApi(activeTrackingOrderId, {
+      status: document.getElementById('tracking-status').value,
+      note: document.getElementById('tracking-note').value.trim(),
+      technician,
+      is_public: document.getElementById('tracking-public').checked,
+    });
+    document.getElementById('tracking-note').value = '';
+    replaceOrder(raw);
+  } catch (err) {
+    notifyError(`No se pudo guardar el seguimiento: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function deleteTrackingEvent(eventId) {
+  if (activeTrackingOrderId === null) return;
+  if (!(await confirmDialog({
+    title: '¿Eliminar esta nota?',
+    text: 'Se quita del seguimiento de la orden.',
+    confirmText: 'Sí, eliminar nota',
+    danger: true,
+  }))) return;
+  try {
+    replaceOrder(await deleteOrderEventApi(activeTrackingOrderId, eventId));
+  } catch (err) {
+    notifyError(`No se pudo eliminar la nota: ${err.message}`);
+  }
+}
+
+async function copyTrackingLink() {
+  const input = document.getElementById('tracking-link');
+  if (!input.value) return;
+  try {
+    await navigator.clipboard.writeText(input.value);
+  } catch (e) {
+    // Sin HTTPS el portapapeles moderno no está disponible: se usa la selección clásica.
+    input.select();
+    document.execCommand('copy');
+  }
+  toast('Enlace de seguimiento copiado');
+}
+
+function sendTrackingWhatsApp() {
+  const o = orders.find(item => item.id === activeTrackingOrderId);
+  if (!o) return;
+  const cleanPhone = whatsAppPhone(contactPhone(o));
+
+  const lastPublic = [...(o.events || [])].reverse().find(e => e.isPublic && e.note);
+  const msg = `*InRepair Tech - Estado de tu reparación* 🛠️\n` +
+        `📋 *Orden #:* ${o.displayId}\n` +
+        `📱 *Equipo:* ${(o.devices || []).map(d => `${d.brand} ${d.model}`).join(', ')}\n` +
+        `📌 *Estado actual:* ${o.status}\n` +
+        (lastPublic ? `📝 *Novedad:* ${lastPublic.note}\n` : '') + `\n` +
+        trackingLine(o) +
+        `📞 PBX/WhatsApp: 350 576 5007`;
+  window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+}
+
+// --- FACTURAS: se emiten desde una orden. El servidor numera (FV-0001, ...) y calcula
+// subtotal, IVA y total; una orden tiene una sola factura vigente. ---
+
+// Botón de facturación de cada orden según cómo va el pago:
+// pagada → Facturar (o ver su factura); con abonos y saldo → Actualización de pagos;
+// sin pagos → no hay documento que emitir todavía.
+function billingButtonHtml(o, balance) {
+  const base = 'flex-1 text-xs py-1 rounded-lg font-bold transition flex items-center justify-center gap-1 border';
+  if (o.invoice) {
+    return `<button type="button" onclick="openInvoicePdfById(${o.invoice.id})" class="${base} bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100" title="Ver la factura de esta orden">
+      <i class="fa-solid fa-receipt"></i> Factura ${escapeHtml(o.invoice.display_number)}
+    </button>`;
+  }
+  if (balance <= 0) {
+    return `<button type="button" onclick="openInvoiceModal(${o.id})" class="${base} bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100" title="Emitir la factura de esta orden">
+      <i class="fa-solid fa-receipt"></i> Facturar
+    </button>`;
+  }
+  if ((o.payments || []).length > 0) {
+    return `<button type="button" onclick="openStatementById(${o.id})" class="${base} bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100" title="La orden tiene saldo: se emite una actualización de pagos, no una factura">
+      <i class="fa-solid fa-file-invoice-dollar"></i> Actualización de pagos
+    </button>`;
+  }
+  return `<button type="button" onclick="notify('Esta orden no tiene pagos. Registra un abono para emitir una actualización de pagos, o el pago completo para facturar.', 'info', 'Sin pagos registrados')" class="${base} bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed" title="Sin pagos registrados">
+    <i class="fa-solid fa-receipt"></i> Sin pagos
+  </button>`;
+}
+
+function openStatementById(orderId) {
+  const order = orders.find(o => o.id === orderId);
+  if (order) openPdfModal(order, 'statement');
+}
+
+function openInvoiceModal(orderId) {
+  const order = orders.find(o => o.id === orderId);
+  if (!order) return;
+  const balance = (order.costTotal || 0) - (order.costAdvance || 0);
+  if (balance > 0) {
+    notify(`La orden #${order.displayId} tiene un saldo pendiente de ${formatCOP(balance)} COP. Solo se factura cuando esté pagada en su totalidad.`, 'warning', 'Saldo pendiente');
+    return;
+  }
+  activeInvoiceOrderId = orderId;
+  invoiceItemCounter = 0;
+  document.getElementById('invoice-items-container').innerHTML = '';
+  document.getElementById('invoice-tax-rate').value = '0';
+  document.getElementById('invoice-notes').value = '';
+  document.getElementById('invoice-order-label').innerText = `Orden #${order.displayId} - ${order.clientName}`;
+
+  // Si la orden salió de una cotización se usan sus ítems; si no, un ítem con el presupuesto.
+  const quote = quotes.find(q => q.orderId === order.id);
+  if (quote && quote.items.length > 0) {
+    quote.items.forEach(it => addInvoiceItemBlock(it.desc, it.qty, it.price));
+  } else {
+    const devices = (order.devices || []).map(d => `${d.brand} ${d.model}`.trim()).join(', ');
+    addInvoiceItemBlock(`Servicio técnico${devices ? ` - ${devices}` : ''}`, 1, order.costTotal || 0);
+  }
+  document.getElementById('invoice-order-total-hint').innerText =
+    `Presupuesto de la orden: ${formatCOP(order.costTotal)} COP • Pagado: ${formatCOP(order.costAdvance)} COP`;
+  recalcInvoiceTotals();
+  document.getElementById('invoice-modal').classList.remove('hidden');
+}
+
+function closeInvoiceModal() {
+  document.getElementById('invoice-modal').classList.add('hidden');
+  activeInvoiceOrderId = null;
+}
+
+function addInvoiceItemBlock(desc = '', qty = 1, price = '') {
+  invoiceItemCounter++;
+  const container = document.getElementById('invoice-items-container');
+  const row = document.createElement('div');
+  row.className = 'invoice-item grid grid-cols-12 gap-1.5 items-center';
+  row.innerHTML = `
+    <input type="text" class="invoice-item-desc col-span-6 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brandOrange" placeholder="Descripción" maxlength="255">
+    <input type="number" class="invoice-item-qty col-span-2 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-center focus:outline-none focus:ring-2 focus:ring-brandOrange" min="1" oninput="recalcInvoiceTotals()">
+    <input type="number" class="invoice-item-price col-span-3 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg font-bold text-brandBlue focus:outline-none focus:ring-2 focus:ring-brandOrange" min="0" placeholder="Precio" oninput="recalcInvoiceTotals()">
+    <button type="button" class="col-span-1 text-rose-500 hover:text-rose-700 text-xs" title="Quitar ítem" onclick="this.parentElement.remove(); recalcInvoiceTotals();">
+      <i class="fa-solid fa-xmark"></i>
+    </button>
+  `;
+  // Los valores se asignan por propiedad (no dentro del HTML) para no tener que escaparlos.
+  row.querySelector('.invoice-item-desc').value = desc;
+  row.querySelector('.invoice-item-qty').value = qty;
+  row.querySelector('.invoice-item-price').value = price;
+  container.appendChild(row);
+  recalcInvoiceTotals();
+}
+
+function readInvoiceItems() {
+  return [...document.querySelectorAll('#invoice-items-container .invoice-item')].map(row => ({
+    description: row.querySelector('.invoice-item-desc').value.trim(),
+    quantity: parseInt(row.querySelector('.invoice-item-qty').value, 10) || 0,
+    unit_price: parseFloat(row.querySelector('.invoice-item-price').value) || 0,
+  }));
+}
+
+// Vista previa; el valor oficial lo calcula el servidor al emitir.
+function recalcInvoiceTotals() {
+  const subtotal = readInvoiceItems().reduce((sum, it) => sum + it.quantity * it.unit_price, 0);
+  const rate = parseFloat(document.getElementById('invoice-tax-rate').value) || 0;
+  const tax = Math.round(subtotal * rate) / 100;
+  document.getElementById('invoice-subtotal').innerText = `${formatCOP(subtotal)} COP`;
+  document.getElementById('invoice-tax').innerText = `${formatCOP(tax)} COP`;
+  document.getElementById('invoice-tax-label').innerText = `IVA (${rate}%)`;
+  document.getElementById('invoice-total').innerText = `${formatCOP(subtotal + tax)} COP`;
+}
+
+async function submitInvoice() {
+  if (activeInvoiceOrderId === null) return;
+  const items = readInvoiceItems();
+  if (items.length === 0 || items.some(it => !it.description || it.quantity < 1)) {
+    notify('Cada ítem necesita descripción y una cantidad de al menos 1.', 'warning');
+    return;
+  }
+
+  const btn = document.getElementById('invoice-submit-btn');
+  btn.disabled = true;
+  try {
+    const raw = await createInvoiceApi({
+      order_id: activeInvoiceOrderId,
+      tax_rate: document.getElementById('invoice-tax-rate').value,
+      notes: document.getElementById('invoice-notes').value.trim(),
+      items: items.map(it => ({ ...it, unit_price: it.unit_price.toFixed(2) })),
+    });
+    const invoice = normalizeInvoice(raw);
+    closeInvoiceModal();
+    await Promise.all([refreshOrders(), refreshInvoices()]);
+    openPdfModal(invoice, 'invoice');
+  } catch (err) {
+    notifyError(`No se pudo emitir la factura: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderInvoices() {
+  const container = document.getElementById('invoices-list');
+  if (!container) return;
+  const badge = document.getElementById('invoices-count-badge');
+  if (badge) badge.innerText = `${invoices.length} factura${invoices.length === 1 ? '' : 's'}`;
+
+  if (invoices.length === 0) {
+    container.innerHTML = `<p class="text-center text-xs text-slate-400 py-4">Aún no hay facturas emitidas.</p>`;
+    return;
+  }
+
+  container.innerHTML = invoices.map(inv => `
+    <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200 flex justify-between items-center gap-2 text-xs ${inv.status === 'Anulada' ? 'opacity-60' : ''}">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="font-extrabold text-brandBlue">Factura ${escapeHtml(inv.displayId)}</span>
+          <span class="text-[10px] text-slate-400">${inv.date}</span>
+        </div>
+        <p class="font-bold text-slate-700 mt-0.5 truncate">${escapeHtml(inv.clientName)}</p>
+        <p class="text-[10px] text-slate-500">${inv.orderDisplayId ? `Orden #${inv.orderDisplayId}` : 'Orden eliminada'} • ${inv.taxRate > 0 ? `IVA ${inv.taxRate}%` : 'Sin IVA'}</p>
+      </div>
+      <div class="text-right flex flex-col items-end gap-1 shrink-0">
+        <span class="font-black text-brandOrange ${inv.status === 'Anulada' ? 'line-through' : ''}">${formatCOP(inv.total)} COP</span>
+        ${inv.status === 'Anulada'
+          ? `<span class="text-[10px] bg-rose-100 text-rose-800 border border-rose-300 px-2 py-0.5 rounded-md font-bold">Anulada</span>`
+          : `<span class="text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-md font-bold">Emitida</span>`}
+        <div class="flex gap-1">
+          <button type="button" onclick="openInvoicePdfById(${inv.id})" class="bg-brandBlue text-white text-[10px] px-2.5 py-1 rounded-lg font-bold hover:bg-slate-800 transition">
+            <i class="fa-solid fa-eye mr-1"></i> Ver PDF / Enviar
+          </button>
+          ${inv.status === 'Anulada' ? '' : `
+          <button type="button" onclick="annulInvoice(${inv.id})" class="text-rose-500 hover:text-rose-700 px-1.5 py-1 text-[10px] font-bold" title="Anular factura">
+            <i class="fa-solid fa-ban"></i>
+          </button>`}
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+// Se pide la factura al servidor al abrirla: la lista local puede no tenerla todavía
+// (emitida en otro equipo o después de cargar la página) y así lo pagado y el saldo
+// de la orden salen al día. Sin conexión se usa la copia local, si la hay.
+async function openInvoicePdfById(invoiceId) {
+  let inv = null;
+  try {
+    inv = normalizeInvoice(await fetchInvoiceApi(invoiceId));
+    invoices = invoices.some(item => item.id === inv.id)
+      ? invoices.map(item => item.id === inv.id ? inv : item)
+      : [inv, ...invoices];
+    renderInvoices();
+  } catch (err) {
+    inv = invoices.find(item => item.id === invoiceId) || null;
+    if (!inv) {
+      notifyError(`No se pudo abrir la factura: ${err.message}`);
+      return;
+    }
+  }
+  openPdfModal(inv, 'invoice');
+}
+
+async function annulInvoice(invoiceId) {
+  const inv = invoices.find(item => item.id === invoiceId);
+  if (!inv) return;
+  if (!(await confirmDialog({
+    title: `¿Anular la factura ${inv.displayId}?`,
+    text: 'No se borra: queda registrada como anulada y la orden se podrá facturar de nuevo.',
+    confirmText: 'Sí, anular',
+    danger: true,
+  }))) return;
+  try {
+    await annulInvoiceApi(invoiceId);
+    await Promise.all([refreshInvoices(), refreshOrders()]);
+  } catch (err) {
+    notifyError(`No se pudo anular la factura: ${err.message}`);
+  }
 }
 
 // --- PAGOS: registrar abonos posteriores hasta cancelar el saldo de la orden ---
@@ -1065,7 +1706,9 @@ function replaceOrder(rawOrder) {
   const updated = normalizeOrder(rawOrder);
   orders = orders.map(o => o.id === updated.id ? updated : o);
   renderOrders();
+  renderClientHistory();
   renderPaymentModal();
+  renderTrackingModal();
   updateStats();
 }
 
@@ -1073,7 +1716,7 @@ async function submitPayment() {
   if (activePaymentOrderId === null) return;
   const amount = parseFloat(document.getElementById('payment-amount').value) || 0;
   if (amount <= 0) {
-    alert('Ingresa un monto mayor que cero.');
+    notify('Ingresa un monto mayor que cero.', 'warning');
     return;
   }
 
@@ -1088,7 +1731,7 @@ async function submitPayment() {
     document.getElementById('payment-note').value = '';
     replaceOrder(raw);
   } catch (err) {
-    alert(`No se pudo registrar el pago: ${err.message}`);
+    notifyError(`No se pudo registrar el pago: ${err.message}`);
   } finally {
     btn.disabled = false;
   }
@@ -1096,18 +1739,28 @@ async function submitPayment() {
 
 async function deletePayment(paymentId) {
   if (activePaymentOrderId === null) return;
-  if (!confirm('¿Eliminar este pago? El saldo de la orden aumentará en ese valor.')) return;
+  if (!(await confirmDialog({
+    title: '¿Eliminar este pago?',
+    text: 'El saldo de la orden aumentará en ese valor.',
+    confirmText: 'Sí, eliminar pago',
+    danger: true,
+  }))) return;
   try {
     replaceOrder(await deleteOrderPaymentApi(activePaymentOrderId, paymentId));
   } catch (err) {
-    alert(`No se pudo eliminar el pago: ${err.message}`);
+    notifyError(`No se pudo eliminar el pago: ${err.message}`);
   }
 }
 
 async function deleteQuote(quoteId) {
   const quote = quotes.find(q => q.id === quoteId);
   if (!quote) return;
-  if (!confirm(`¿Estás seguro de que deseas eliminar la Cotización #${quote.displayId}?`)) return;
+  if (!(await confirmDialog({
+    title: `¿Eliminar la Cotización #${quote.displayId}?`,
+    text: 'Se borra con todos sus ítems.',
+    confirmText: 'Sí, eliminar',
+    danger: true,
+  }))) return;
 
   try {
     await deleteQuoteApi(quoteId);
@@ -1115,7 +1768,7 @@ async function deleteQuote(quoteId) {
     renderQuotes();
     updateStats();
   } catch (err) {
-    alert(`No se pudo eliminar la cotización: ${err.message}`);
+    notifyError(`No se pudo eliminar la cotización: ${err.message}`);
   }
 }
 
@@ -1164,6 +1817,13 @@ function openPdfModal(item, type = 'order') {
   const signatureRender = document.getElementById('pdf-signature-render');
 
   if (!modal) return;
+
+  // Términos y firmas aplican a la orden y la cotización; la factura no los lleva.
+  const isPaymentDoc = type === 'invoice' || type === 'statement';
+  document.getElementById('pdf-terms-box').classList.toggle('hidden', isPaymentDoc);
+  document.getElementById('pdf-signatures-box').classList.toggle('hidden', isPaymentDoc);
+  // El número de factura ya trae prefijo (FV-0001): sin el "#" de órdenes y cotizaciones.
+  document.getElementById('pdf-doc-hash').classList.toggle('hidden', type === 'invoice');
 
   pdfDate.innerText = item.date || '--/--/----';
   clientName.innerText = item.clientName || '--';
@@ -1240,6 +1900,109 @@ function openPdfModal(item, type = 'order') {
       signatureRender.innerHTML = `<span class="text-[9px] text-slate-300 italic">Sin firma digital registrada</span>`;
     }
 
+  } else if (type === 'statement') {
+    // Actualización de pagos: la orden todavía tiene saldo, así que no se factura.
+    // No tiene número propio ni se guarda: refleja los pagos al momento de emitirla.
+    const balance = (item.costTotal || 0) - (item.costAdvance || 0);
+    modalHeaderTitle.innerHTML = `<i class="fa-solid fa-file-invoice-dollar text-brandOrange"></i> Actualización de Pagos`;
+    badgeType.innerText = 'ACTUALIZACIÓN DE PAGOS';
+    docLabel.innerText = 'ORDEN';
+    orderIdElem.innerText = item.displayId;
+    pdfDate.innerText = `Emitida: ${formatDateTime(new Date().toISOString())}`;
+    contentTitle.innerHTML = `<i class="fa-solid fa-mobile-screen text-brandOrange mr-1"></i> Equipos de la Orden`;
+    tableHeaderTitle.innerText = 'Estado de Pagos';
+
+    extraStatusBox.innerHTML = `
+      <span class="text-slate-400 block font-bold text-[9px] uppercase tracking-wider">Estado de la Orden</span>
+      <span class="inline-block mt-0.5 ${statusBadgeClass(item.status)} border font-bold px-2 py-0.5 rounded text-[10px]">● ${escapeHtml(item.status)}</span>
+      <p class="text-[10px] font-bold text-slate-500 mt-1">Recibida: ${item.date}</p>
+    `;
+
+    devicesList.innerHTML = (item.devices || []).map(d => `
+      <div class="bg-slate-50 p-2 rounded-lg border border-slate-200 text-[10px]">
+        <p class="font-extrabold text-brandBlue">[${escapeHtml(d.category)}] ${escapeHtml(d.brand)} ${escapeHtml(d.model)}</p>
+        <p><strong class="text-slate-700">Servicio:</strong> ${escapeHtml(d.issue)}</p>
+      </div>
+    `).join('') + `
+      <p class="text-[9px] text-slate-400 italic">Este documento no es una factura. La factura se emite cuando la orden esté pagada en su totalidad.</p>
+    `;
+
+    financialBreakdown.innerHTML = `
+      <div class="flex justify-between">
+        <span>Presupuesto Total Acordado:</span>
+        <span class="font-bold text-brandBlue">${formatCOP(item.costTotal)} COP</span>
+      </div>
+      ${(item.payments || []).map(p => `
+        <div class="flex justify-between text-emerald-600 text-[10px]">
+          <span>${escapeHtml(p.note || 'Pago')} (${escapeHtml(p.method)}) - ${p.date}:</span>
+          <span class="font-bold">${formatCOP(p.amount)} COP</span>
+        </div>
+      `).join('')}
+      <div class="flex justify-between text-emerald-600 border-t border-slate-100 pt-1">
+        <span>Total Abonado:</span>
+        <span class="font-bold">${formatCOP(item.costAdvance)} COP</span>
+      </div>
+      <div class="flex justify-between text-brandOrange font-extrabold border-t border-slate-200 pt-1 text-xs">
+        <span>Saldo Pendiente por Cancelar:</span>
+        <span>${formatCOP(balance)} COP</span>
+      </div>
+    `;
+
+  } else if (type === 'invoice') {
+    const annulled = item.status === 'Anulada';
+    modalHeaderTitle.innerHTML = `<i class="fa-solid fa-receipt text-brandOrange"></i> Factura de Venta`;
+    badgeType.innerText = annulled ? 'FACTURA ANULADA' : 'FACTURA DE VENTA';
+    docLabel.innerText = 'FACTURA';
+    orderIdElem.innerText = item.displayId;
+    contentTitle.innerHTML = `<i class="fa-solid fa-circle-info text-brandOrange mr-1"></i> Información de la Factura`;
+    tableHeaderTitle.innerText = 'Descripción / Cantidad';
+
+    extraStatusBox.innerHTML = `
+      <span class="text-slate-400 block font-bold text-[9px] uppercase tracking-wider">Estado</span>
+      <span class="inline-block mt-0.5 ${annulled ? 'bg-rose-100 text-rose-900 border-rose-300' : 'bg-emerald-100 text-emerald-900 border-emerald-300'} border font-bold px-2 py-0.5 rounded text-[10px]">
+        ● ${annulled ? `ANULADA ${item.annulledAt || ''}` : 'EMITIDA'}
+      </span>
+      <p class="text-[10px] font-bold text-slate-700 mt-1">${item.orderDisplayId ? `Orden de servicio #${item.orderDisplayId}` : ''}</p>
+    `;
+
+    devicesList.innerHTML = `
+      <div class="bg-slate-50 p-2 rounded-lg border border-slate-200 text-[10px] space-y-1">
+        ${item.clientEmail ? `<p><strong class="text-slate-700">Correo:</strong> ${escapeHtml(item.clientEmail)}</p>` : ''}
+        ${item.clientAddress ? `<p><strong class="text-slate-700">Dirección:</strong> ${escapeHtml(item.clientAddress)}</p>` : ''}
+        ${item.notes ? `<p><strong class="text-brandBlue">Notas:</strong> ${escapeHtml(item.notes)}</p>` : ''}
+        <p class="text-[9px] text-slate-400 italic">Documento interno de venta. No reemplaza la factura electrónica de la DIAN.</p>
+      </div>
+    `;
+
+    financialBreakdown.innerHTML = (item.items || []).map(it => `
+      <div class="flex justify-between text-[11px] border-b border-slate-100 pb-1 gap-2">
+        <span>${escapeHtml(it.desc)} (x${it.qty} • ${formatCOP(it.price)})</span>
+        <span class="font-bold text-slate-800 shrink-0">${formatCOP(it.total)} COP</span>
+      </div>
+    `).join('') + `
+      <div class="flex justify-between text-[11px] pt-1">
+        <span>Subtotal:</span>
+        <span class="font-bold">${formatCOP(item.subtotal)} COP</span>
+      </div>
+      <div class="flex justify-between text-[11px]">
+        <span>IVA (${item.taxRate}%):</span>
+        <span class="font-bold">${formatCOP(item.taxAmount)} COP</span>
+      </div>
+      <div class="flex justify-between text-brandBlue font-extrabold text-xs border-t border-slate-200 pt-1">
+        <span>TOTAL FACTURADO:</span>
+        <span>${formatCOP(item.total)} COP</span>
+      </div>
+      ${item.orderPaid !== null ? `
+      <div class="flex justify-between text-emerald-600 text-[11px]">
+        <span>Pagado a la fecha (orden):</span>
+        <span class="font-bold">${formatCOP(item.orderPaid)} COP</span>
+      </div>
+      <div class="flex justify-between text-brandOrange font-extrabold text-[11px]">
+        <span>${item.orderBalance > 0 ? 'Saldo pendiente de la orden:' : 'Orden pagada en su totalidad'}</span>
+        <span>${formatCOP(item.orderBalance)} COP</span>
+      </div>` : ''}
+    `;
+
   } else {
     modalHeaderTitle.innerHTML = `<i class="fa-solid fa-calculator text-brandOrange"></i> Comprobante de Cotización`;
     badgeType.innerText = 'COTIZACIÓN FORMAL';
@@ -1283,12 +2046,33 @@ function closePdfModal() {
   if (modal) modal.classList.add('hidden');
 }
 
-function sendWhatsAppMessage() {
-  if (!activeItemForModal) return;
+// Teléfono al que se escribe: el actual del cliente en el directorio (la orden guarda el que
+// tenía al crearse y pudo cambiar). Facturas y cotizaciones lo toman de su orden, si la tienen.
+function linkedClient(item) {
+  const order = item.clientId !== undefined ? item : orders.find(o => o.id === item.orderId);
+  return order && order.clientId ? clients.find(c => c.id === order.clientId) || null : null;
+}
 
-  let cleanPhone = (activeItemForModal.clientPhone || '').replace(/\D/g, '');
-  if (cleanPhone.length === 10) cleanPhone = '57' + cleanPhone;
+function contactPhone(item) {
+  const client = linkedClient(item);
+  return (client && client.phone) || item.clientPhone || '';
+}
 
+function contactName(item) {
+  const client = linkedClient(item);
+  return (client && client.name) || item.clientName || '';
+}
+
+// Teléfono en el formato de wa.me (Colombia: 57 + 10 dígitos).
+function whatsAppPhone(rawPhone) {
+  let phone = (rawPhone || '').replace(/\D/g, '');
+  if (phone.length === 10) phone = '57' + phone;
+  return phone;
+}
+
+// Mensaje completo en texto del documento abierto. Se usa cuando no se puede adjuntar el PDF
+// (app Android sin los plugins de compartir).
+function buildWhatsAppText() {
   let msg = "";
 
   if (activeModalType === 'order') {
@@ -1302,6 +2086,37 @@ function sendWhatsAppMessage() {
           `💵 *Presupuesto Total:* $${(activeItemForModal.costTotal || 0).toLocaleString('es-CO')} COP\n` +
           `📥 *Pagado:* $${(activeItemForModal.costAdvance || 0).toLocaleString('es-CO')} COP\n` +
           `💰 *Saldo Pendiente:* $${balance.toLocaleString('es-CO')} COP\n\n` +
+          trackingLine(activeItemForModal) +
+          `📍 *Sede:* Cra 15 # 78-33 Unilago lc 2-254 Almacolor, Bogotá\n` +
+          `📞 *Contacto:* PBX/WhatsApp 350 576 5007`;
+  } else if (activeModalType === 'statement') {
+    const o = activeItemForModal;
+    const balance = (o.costTotal || 0) - (o.costAdvance || 0);
+    msg = `*InRepair Tech - Actualización de Pagos* 💵\n` +
+          `*Orden de Servicio #:* ${o.displayId}\n` +
+          `*Cliente:* ${o.clientName}\n` +
+          `*Estado del equipo:* ${o.status}\n\n` +
+          `📋 *Pagos recibidos:*\n` +
+          (o.payments || []).map(p => `- ${p.date}: ${formatCOP(p.amount)} COP (${p.method})`).join('\n') + `\n\n` +
+          `💵 *Presupuesto total:* ${formatCOP(o.costTotal)} COP\n` +
+          `📥 *Total abonado:* ${formatCOP(o.costAdvance)} COP\n` +
+          `💰 *Saldo pendiente:* ${formatCOP(balance)} COP\n\n` +
+          `La factura se emite al completar el pago.\n` +
+          trackingLine(o) +
+          `📍 *Sede:* Cra 15 # 78-33 Unilago lc 2-254 Almacolor, Bogotá\n` +
+          `📞 *Contacto:* PBX/WhatsApp 350 576 5007`;
+  } else if (activeModalType === 'invoice') {
+    const inv = activeItemForModal;
+    msg = `*InRepair Tech - Factura ${inv.displayId}* 🧾${inv.status === 'Anulada' ? ' *(ANULADA)*' : ''}\n` +
+          `*Cliente:* ${inv.clientName}\n` +
+          `*Doc/NIT:* ${inv.clientDoc || 'N/A'}\n` +
+          (inv.orderDisplayId ? `*Orden de servicio #:* ${inv.orderDisplayId}\n` : '') + `\n` +
+          `📋 *Detalle:*\n` +
+          (inv.items || []).map(it => `- ${it.desc} (x${it.qty}): ${formatCOP(it.total)} COP`).join('\n') + `\n\n` +
+          `Subtotal: ${formatCOP(inv.subtotal)} COP\n` +
+          `IVA (${inv.taxRate}%): ${formatCOP(inv.taxAmount)} COP\n` +
+          `💰 *TOTAL:* ${formatCOP(inv.total)} COP\n` +
+          (inv.orderBalance !== null ? `💵 *Saldo pendiente:* ${formatCOP(inv.orderBalance)} COP\n` : '') + `\n` +
           `📍 *Sede:* Cra 15 # 78-33 Unilago lc 2-254 Almacolor, Bogotá\n` +
           `📞 *Contacto:* PBX/WhatsApp 350 576 5007`;
   } else {
@@ -1317,22 +2132,144 @@ function sendWhatsAppMessage() {
           `📞 *Contacto:* PBX/WhatsApp 350 576 5007`;
   }
 
-  window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+  return msg;
+}
+
+const PDF_DOC_NAMES = {
+  order: { file: 'Orden', label: 'Comprobante de la Orden' },
+  quote: { file: 'Cotizacion', label: 'Cotización' },
+  invoice: { file: 'Factura', label: 'Factura' },
+  statement: { file: 'Actualizacion_Pagos_Orden', label: 'Actualización de pagos de la Orden' },
+};
+
+function pdfFilename() {
+  const name = (PDF_DOC_NAMES[activeModalType] || { file: 'Documento' }).file;
+  return `${name}_${activeItemForModal?.displayId || 'InRepair'}.pdf`;
+}
+
+function pdfOptions() {
+  return {
+    margin: [5, 5, 5, 5],
+    filename: pdfFilename(),
+    image: { type: 'jpeg', quality: 0.98 },
+    html2canvas: { scale: 2, useCORS: true },
+    jsPDF: { unit: 'mm', format: 'letter', orientation: 'portrait' },
+  };
 }
 
 function downloadPDF() {
   const element = document.getElementById('printable-area');
   if (!element) return;
+  html2pdf().set(pdfOptions()).from(element).save();
+}
 
-  const opt = {
-    margin: [5, 5, 5, 5],
-    filename: `${activeModalType === 'order' ? 'Orden' : 'Cotizacion'}_${activeItemForModal?.displayId || 'InRepair'}.pdf`,
-    image: { type: 'jpeg', quality: 0.98 },
-    html2canvas: { scale: 2, useCORS: true },
-    jsPDF: { unit: 'mm', format: 'letter', orientation: 'portrait' }
-  };
+// Texto corto que acompaña al PDF en WhatsApp: el detalle va en el documento.
+function whatsAppCaption() {
+  const item = activeItemForModal;
+  const label = (PDF_DOC_NAMES[activeModalType] || { label: 'Documento' }).label;
+  const number = activeModalType === 'invoice' ? item.displayId : `#${item.displayId}`;
+  const lines = [`*InRepair Tech* - ${label} ${number}`, `Hola ${contactName(item)}, te enviamos el documento en PDF.`];
+  if (activeModalType === 'order' || activeModalType === 'statement') {
+    const balance = (item.costTotal || 0) - (item.costAdvance || 0);
+    lines.push(balance > 0 ? `Saldo pendiente: ${formatCOP(balance)} COP` : 'Orden pagada en su totalidad.');
+    const tracking = trackingUrl(item);
+    if (tracking) lines.push(`Sigue tu reparación: ${tracking}`);
+  }
+  lines.push('PBX/WhatsApp 350 576 5007');
+  return lines.join('\n');
+}
 
-  html2pdf().set(opt).from(element).save();
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',', 2)[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+// App Android: guarda el PDF en la caché de la app y abre el menú de compartir del teléfono.
+// Necesita los plugins @capacitor/filesystem y @capacitor/share en el APK.
+async function sharePdfInCapacitor(blob, filename, caption) {
+  const { Filesystem, Share } = window.Capacitor.Plugins;
+  const saved = await Filesystem.writeFile({
+    path: filename,
+    data: await blobToBase64(blob),
+    directory: 'CACHE',
+  });
+  await Share.share({ title: filename, text: caption, files: [saved.uri], dialogTitle: 'Enviar por WhatsApp' });
+}
+
+// Envía el documento abierto como PDF. Un enlace de WhatsApp solo lleva texto, así que:
+// 1) Si el navegador puede compartir archivos, abre su menú con el PDF adjunto (se elige WhatsApp).
+// 2) Si no (por ejemplo, un teléfono que entra por http://IP), descarga el PDF y abre el chat
+//    del cliente para adjuntarlo con el clip.
+async function sendWhatsAppMessage() {
+  if (!activeItemForModal) return;
+  const element = document.getElementById('printable-area');
+  const phone = whatsAppPhone(contactPhone(activeItemForModal));
+  const caption = whatsAppCaption();
+  const filename = pdfFilename();
+  const canUsePlugins = isRunningInCapacitor()
+    && window.Capacitor?.Plugins?.Filesystem && window.Capacitor?.Plugins?.Share;
+
+  // App Android sin plugins: no puede guardar ni adjuntar archivos; se envía el texto como antes.
+  if (isRunningInCapacitor() && !canUsePlugins) {
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(buildWhatsAppText())}`, '_blank');
+    return;
+  }
+
+  if (hasSweetAlert()) {
+    Swal.fire({ title: 'Generando PDF...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+  }
+  let blob;
+  try {
+    blob = await html2pdf().set(pdfOptions()).from(element).outputPdf('blob');
+  } catch (err) {
+    notifyError(`No se pudo generar el PDF: ${err.message || err}`);
+    return;
+  }
+  const file = new File([blob], filename, { type: 'application/pdf' });
+  const canShareFile = !isRunningInCapacitor() && navigator.canShare && navigator.canShare({ files: [file] });
+
+  // El menú de compartir exige un toque reciente del usuario: tras generar el PDF se pide uno.
+  const go = await confirmDialog({
+    title: 'PDF listo',
+    html: canUsePlugins || canShareFile
+      ? `<p style="margin:0">Se abrirá el menú de compartir con <strong>${escapeHtml(filename)}</strong> adjunto. Elige <strong>WhatsApp</strong> y el chat de ${escapeHtml(contactName(activeItemForModal))}.</p>`
+      : `<p style="margin:0 0 8px">Se descargará <strong>${escapeHtml(filename)}</strong> y se abrirá el chat de WhatsApp de ${escapeHtml(contactName(activeItemForModal))}.</p>`
+        + '<p style="margin:0">En el chat, adjúntalo con el clip (📎) → <strong>Documento</strong>. En WhatsApp Web también puedes arrastrarlo al chat.</p>',
+    confirmText: 'Enviar por WhatsApp',
+  });
+  if (!go) return;
+
+  try {
+    if (canUsePlugins) {
+      await sharePdfInCapacitor(blob, filename, caption);
+      return;
+    }
+    if (canShareFile) {
+      await navigator.share({ files: [file], title: filename, text: caption });
+      return;
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return; // el usuario cerró el menú de compartir
+    console.warn('No se pudo compartir el archivo, se descarga:', err);
+  }
+
+  downloadBlob(blob, filename);
+  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(caption)}`, '_blank');
 }
 
 function exportToCSV() {
@@ -1345,13 +2282,25 @@ function exportBackup() {
 
 async function importBackup(e) {
   const file = e.target.files[0];
+  // Se limpia el selector para poder volver a elegir el mismo archivo si se cancela.
+  e.target.value = '';
   if (!file) return;
+
+  const confirmed = await confirmDialog({
+    title: '¿Restaurar este respaldo?',
+    html: `<p style="margin:0 0 8px">Archivo: <strong>${escapeHtml(file.name)}</strong></p>`
+      + '<p style="margin:0 0 8px">Se <strong>borran todos los datos actuales</strong> (clientes, órdenes, pagos, cotizaciones y facturas) y se reemplazan por los del respaldo.</p>'
+      + '<p style="margin:0;font-weight:700;color:#BE123C">Esta acción no se puede deshacer.</p>',
+    confirmText: 'Sí, restaurar',
+    danger: true,
+  });
+  if (!confirmed) return;
 
   try {
     await importBackupFile(file);
-    alert("Base de datos restaurada con éxito.");
+    await notify('Base de datos restaurada con éxito.', 'success');
     location.reload();
   } catch (err) {
-    alert(`Error al importar el archivo JSON: ${err.message}`);
+    notifyError(`Error al importar el archivo JSON: ${err.message}`);
   }
 }

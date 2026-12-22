@@ -60,6 +60,30 @@ function deleteOrderPaymentApi(orderId, paymentId) {
   return apiFetch(`/api/orders/${orderId}/payments/${paymentId}/`, { method: 'DELETE' });
 }
 
+function addOrderEventApi(orderId, event) {
+  return apiFetch(`/api/orders/${orderId}/events/`, { method: 'POST', body: event });
+}
+
+function deleteOrderEventApi(orderId, eventId) {
+  return apiFetch(`/api/orders/${orderId}/events/${eventId}/`, { method: 'DELETE' });
+}
+
+function fetchInvoices() {
+  return apiFetch('/api/invoices/');
+}
+
+function fetchInvoiceApi(invoiceId) {
+  return apiFetch(`/api/invoices/${invoiceId}/`);
+}
+
+function createInvoiceApi(payload) {
+  return apiFetch('/api/invoices/', { method: 'POST', body: payload });
+}
+
+function annulInvoiceApi(invoiceId) {
+  return apiFetch(`/api/invoices/${invoiceId}/annul/`, { method: 'POST' });
+}
+
 function fetchQuotes() {
   return apiFetch('/api/quotes/');
 }
@@ -74,6 +98,10 @@ function deleteQuoteApi(quoteId) {
 
 function fetchClients() {
   return apiFetch('/api/clients/');
+}
+
+function fetchClientOrdersApi(clientId) {
+  return apiFetch(`/api/clients/${clientId}/orders/`);
 }
 
 function createClientApi(payload) {

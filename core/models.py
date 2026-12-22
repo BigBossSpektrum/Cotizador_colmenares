@@ -1,3 +1,4 @@
+import secrets
 from decimal import Decimal
 
 from django.db import models
@@ -5,10 +6,34 @@ from django.utils import timezone
 
 ORDER_STATUS_CHOICES = [
     ('Recibido', 'Recibido'),
+    ('En Diagnóstico', 'En Diagnóstico'),
+    ('Esperando Aprobación', 'Esperando Aprobación'),
+    ('Esperando Repuesto', 'Esperando Repuesto'),
     ('En Reparación', 'En Reparación'),
     ('Listo', 'Listo'),
     ('Entregado', 'Entregado'),
 ]
+
+EVENT_KIND_CHOICES = [
+    ('status', 'Cambio de estado'),
+    ('note', 'Nota'),
+]
+
+INVOICE_STATUS_CHOICES = [
+    ('Emitida', 'Emitida'),
+    ('Anulada', 'Anulada'),
+]
+
+# IVA permitido en facturas: sin IVA o IVA general de Colombia.
+INVOICE_TAX_RATES = (Decimal('0'), Decimal('19'))
+
+# Sin caracteres que se confunden al dictarlos o leerlos (0/O, 1/I/L).
+TRACKING_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+TRACKING_CODE_LENGTH = 8
+
+
+def generate_tracking_code():
+    return ''.join(secrets.choice(TRACKING_ALPHABET) for _ in range(TRACKING_CODE_LENGTH))
 
 PAYMENT_METHOD_CHOICES = [
     ('Efectivo', 'Efectivo'),
@@ -35,8 +60,14 @@ class Client(models.Model):
 
 
 class ServiceOrder(models.Model):
-    # Copia del cliente al momento de la orden (no FK) para igualar el comportamiento
-    # original: la orden conserva sus propios datos aunque el cliente cambie después.
+    # Cliente del directorio al que pertenece la orden. Es lo que une el historial:
+    # editar el nombre, documento o teléfono del cliente no lo rompe. Si el cliente
+    # se borra, la orden queda sin cliente pero conserva su copia de los datos.
+    client = models.ForeignKey(
+        Client, related_name='orders', on_delete=models.SET_NULL, null=True, blank=True,
+    )
+    # Copia del cliente al momento de la orden: lo que sale en el comprobante, aunque
+    # el cliente cambie después.
     client_name = models.CharField(max_length=200)
     client_document = models.CharField(max_length=50, blank=True, default='N/A')
     client_phone = models.CharField(max_length=30)
@@ -45,11 +76,21 @@ class ServiceOrder(models.Model):
 
     cost_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
 
-    status = models.CharField(max_length=20, choices=ORDER_STATUS_CHOICES, default='Recibido')
+    status = models.CharField(max_length=30, choices=ORDER_STATUS_CHOICES, default='Recibido')
     signature = models.ImageField(upload_to='signatures/%Y/%m/', blank=True, null=True)
+
+    # Código que el cliente usa para consultar el estado de su equipo sin entrar al sistema.
+    tracking_code = models.CharField(max_length=12, unique=True, null=True, blank=True)
 
     class Meta:
         ordering = ['-created_at']
+
+    def save(self, *args, **kwargs):
+        if not self.tracking_code:
+            self.tracking_code = generate_tracking_code()
+            while ServiceOrder.objects.filter(tracking_code=self.tracking_code).exists():
+                self.tracking_code = generate_tracking_code()
+        super().save(*args, **kwargs)
 
     @property
     def display_id(self):
@@ -83,6 +124,27 @@ class Payment(models.Model):
 
     def __str__(self):
         return f"Pago ${self.amount} - Orden #{self.order.display_id}"
+
+
+class OrderEvent(models.Model):
+    """Línea de tiempo de la reparación: cada cambio de estado y cada nota del técnico.
+
+    Los eventos públicos los ve el cliente en la página de seguimiento; los internos no.
+    """
+    order = models.ForeignKey(ServiceOrder, related_name='events', on_delete=models.CASCADE)
+    kind = models.CharField(max_length=10, choices=EVENT_KIND_CHOICES, default='note')
+    # Estado de la orden después del evento (en las notas, el estado que tenía en ese momento).
+    status = models.CharField(max_length=30, choices=ORDER_STATUS_CHOICES, blank=True, default='')
+    note = models.TextField(blank=True, default='')
+    technician = models.CharField(max_length=100, blank=True, default='')
+    is_public = models.BooleanField(default=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+    def __str__(self):
+        return f"{self.get_kind_display()} - Orden #{self.order.display_id}"
 
 
 class Device(models.Model):
@@ -140,6 +202,55 @@ class Quote(models.Model):
 
 class QuoteItem(models.Model):
     quote = models.ForeignKey(Quote, related_name='items', on_delete=models.CASCADE)
+    description = models.CharField(max_length=255)
+    quantity = models.PositiveIntegerField(default=1)
+    unit_price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+
+    @property
+    def line_total(self):
+        return self.quantity * self.unit_price
+
+
+class Invoice(models.Model):
+    """Factura emitida a partir de una orden. Guarda su propia copia del cliente y de los
+    ítems: si la orden cambia o se borra, la factura queda igual. No es factura electrónica DIAN."""
+    number = models.PositiveIntegerField(unique=True)
+    # SET_NULL: borrar la orden no borra la factura, que es un registro contable.
+    order = models.ForeignKey(
+        ServiceOrder, related_name='invoices', on_delete=models.SET_NULL, null=True, blank=True,
+    )
+    status = models.CharField(max_length=10, choices=INVOICE_STATUS_CHOICES, default='Emitida')
+
+    client_name = models.CharField(max_length=200)
+    client_document = models.CharField(max_length=50, blank=True, default='N/A')
+    client_phone = models.CharField(max_length=30, blank=True, default='')
+    client_email = models.EmailField(max_length=254, blank=True, default='')
+    client_address = models.CharField(max_length=255, blank=True, default='')
+
+    # Recalculados en el servidor a partir de los ítems.
+    tax_rate = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    subtotal = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    tax_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+
+    notes = models.TextField(blank=True, default='')
+    # default (no auto_now_add) para conservar la fecha original al restaurar respaldos.
+    created_at = models.DateTimeField(default=timezone.now)
+    annulled_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-number']
+
+    @property
+    def display_number(self):
+        return f"FV-{self.number:04d}"
+
+    def __str__(self):
+        return f"Factura {self.display_number} - {self.client_name}"
+
+
+class InvoiceItem(models.Model):
+    invoice = models.ForeignKey(Invoice, related_name='items', on_delete=models.CASCADE)
     description = models.CharField(max_length=255)
     quantity = models.PositiveIntegerField(default=1)
     unit_price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
