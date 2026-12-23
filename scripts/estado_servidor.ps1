@@ -15,8 +15,7 @@ if ($pids.Count -eq 0) {
     } catch {
         Write-Host "  La API no responde: $($_.Exception.Message)" -ForegroundColor Yellow
     }
-    Write-Host "  En este equipo:   http://localhost:$Puerto"
-    foreach ($ip in Get-IpsLan) { Write-Host "  En la red local:  http://${ip}:$Puerto" }
+    Show-Direcciones $Puerto
 }
 
 $tarea = Get-TareaServidor

@@ -25,11 +25,7 @@ Register-ScheduledTask -TaskName $NombreTarea -Action $accion -Trigger $disparad
     -Settings $config -Description "Servidor de InRepair Tech (Waitress, puerto $Puerto)." -Force | Out-Null
 Write-Host "Tarea programada '$NombreTarea' registrada: el servidor arrancará solo al encender el equipo." -ForegroundColor Green
 
-Get-NetFirewallRule -DisplayName $NombreReglaFirewall -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName $NombreReglaFirewall -Direction Inbound -Protocol TCP -LocalPort $Puerto `
-    -Action Allow -Profile Private | Out-Null
-Write-Host "Regla de firewall creada: puerto $Puerto abierto en redes privadas." -ForegroundColor Green
-Write-Host '  Si la red del taller figura como "Pública" en Windows, cámbiala a "Privada".'
+Set-ReglaFirewall $Puerto
 
 # Si ya hay un servidor iniciado a mano, se cambia por el de la tarea.
 if (Get-PidsServidor $Puerto) {
@@ -40,7 +36,7 @@ Start-ScheduledTask -TaskName $NombreTarea
 for ($i = 0; $i -lt 15 -and -not (Get-PidsServidor $Puerto); $i++) { Start-Sleep -Seconds 1 }
 if (Get-PidsServidor $Puerto) {
     Write-Host 'Servidor iniciado por la tarea programada.' -ForegroundColor Green
-    foreach ($ip in Get-IpsLan) { Write-Host "  En la red local:  http://${ip}:$Puerto" }
+    Show-Direcciones $Puerto
 } else {
     Write-Host "La tarea se registró pero el servidor no arrancó. Revisa $LogServidor" -ForegroundColor Red
 }

@@ -19,6 +19,7 @@ if (-not (Test-Path $Python)) {
 
 if (Get-PidsServidor $Puerto) {
     Write-Host "El servidor ya está en marcha en el puerto $Puerto." -ForegroundColor Yellow
+    if (-not $PrimerPlano) { Show-Direcciones $Puerto }
     exit 0
 }
 
@@ -48,8 +49,7 @@ for ($i = 0; $i -lt 15; $i++) {
     Start-Sleep -Seconds 1
     if (Get-PidsServidor $Puerto) {
         Write-Host "Servidor en marcha en el puerto $Puerto." -ForegroundColor Green
-        Write-Host "  En este equipo:   http://localhost:$Puerto"
-        foreach ($ip in Get-IpsLan) { Write-Host "  En la red local:  http://${ip}:$Puerto" }
+        Show-Direcciones $Puerto
         Write-Host "  Log: $LogServidor"
         exit 0
     }

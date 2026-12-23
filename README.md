@@ -42,12 +42,28 @@ pip install -r requirements.txt
 python manage.py migrate
 python manage.py createsuperuser   # opcional, para /admin/
 
-python manage.py runserver 0.0.0.0:8000
+python manage.py servidor
 ```
 
+`python manage.py servidor` arranca Waitress en toda la red local (puerto 8000) y muestra las direcciones para conectarse, por ejemplo:
+
+```
+Servidor en marcha en el puerto 8000 (Waitress).
+  En este equipo:            http://localhost:8000
+  Teléfono, app y otros PC:  http://192.168.0.18:8000
+  Otras direcciones (redes virtuales o VPN, normalmente no sirven):
+    http://192.168.240.1:8000
+```
+
+La dirección de "Teléfono, app y otros PC" es la que se escribe en la app cuando pide el servidor. Es la del servidor, no la de la base de datos: la app nunca abre `db.sqlite3` directamente. En el mismo equipo la app encuentra el servidor sola.
+
+Usa `--puerto 9000` para otro puerto. Si el puerto ya está ocupado, lo avisa en vez de fallar. En Windows también se puede abrir con doble clic en `scripts\servidor_en_ventana.bat`; se detiene con Ctrl+C o cerrando la ventana. Para desarrollar con recarga automática sigue sirviendo `python manage.py runserver 0.0.0.0:8000`.
+
 - En el mismo equipo: abre <http://localhost:8000>.
-- Desde otros equipos o teléfonos de la red: abre `http://<IP-del-servidor>:8000`. La IP se ve con `ipconfig` (Windows) o `ip a` (Linux).
-- Si no conecta, revisa que el firewall de Windows permita el puerto 8000.
+- En el teléfono o la app: usa la dirección "Teléfono, app y otros PC" que muestra al arrancar, con `http://` y `:8000`. El teléfono debe estar en la misma Wi-Fi.
+- Si la IP cambia al reiniciar el router, la app vuelve a pedir la dirección. Para evitarlo, reserva la IP para este equipo en el router ("reserva DHCP").
+- Si no aparece ninguna, la IP se ve con `ipconfig` (Windows) o `ip a` (Linux).
+- Si no conecta, revisa que el firewall de Windows permita el puerto 8000: `scripts\abrir_firewall.bat` crea la regla.
 
 Django sirve el frontend y los archivos de `media/`, así que no hace falta otro servidor web.
 
@@ -67,17 +83,20 @@ Si algo sale mal, detén el servidor y reemplaza `db.sqlite3` por la copia de `r
 
 ## Servidor en segundo plano
 
-La carpeta `scripts/` trae accesos de doble clic que ejecutan el servidor con [Waitress](https://docs.pylonsproject.org/projects/waitress/), sin ventana y escuchando en toda la red local (puerto 8000):
+La carpeta `scripts/` trae accesos de doble clic que ejecutan el servidor con [Waitress](https://docs.pylonsproject.org/projects/waitress/) escuchando en toda la red local (puerto 8000), en segundo plano o en una ventana:
 
 | Script | Qué hace |
 |---|---|
+| `scripts\servidor_en_ventana.bat` | Lo ejecuta en una ventana visible con las direcciones para conectarse (Ctrl+C para detenerlo) |
 | `scripts\iniciar.bat` | Inicia el servidor en segundo plano y muestra las direcciones para conectarse |
 | `scripts\detener.bat` | Lo detiene, tanto si se inició a mano como con el inicio automático |
+| `scripts\abrir_firewall.bat` | Abre el puerto 8000 en el firewall (redes privadas) para que conecten el teléfono y otros equipos. No hace falta si se instaló el inicio automático |
 | `scripts\estado.bat` | Indica si está en marcha, si la API responde y muestra las últimas líneas del log |
 | `scripts\instalar_inicio_automatico.bat` | Lo programa para que arranque solo al encender el PC, aunque nadie inicie sesión, y abre el puerto 8000 en el firewall (redes privadas) |
 | `scripts\desinstalar_inicio_automatico.bat` | Quita el inicio automático y la regla del firewall |
 
-- Los dos scripts de inicio automático piden permisos de administrador (aparece el aviso de Windows).
+- Los dos scripts de inicio automático y `abrir_firewall.bat` piden permisos de administrador (aparece el aviso de Windows).
+- `iniciar.bat`, `estado.bat` y `servidor_en_ventana.bat` muestran la dirección para el teléfono destacada y separan las de redes virtuales o VPN. `iniciar.bat` y `estado.bat` además avisan si falta la regla del firewall.
 - El inicio automático crea la tarea **InRepair Servidor** en el Programador de tareas, ejecutada como `SYSTEM`. Si el servidor se cae, Windows lo reinicia hasta 3 veces, una por minuto.
 - Si la red del taller figura como "Pública" en Windows, cámbiala a "Privada" para que el firewall deje pasar las conexiones.
 - El log se guarda en `logs\servidor.log`. Cuando pasa de 5 MB se renombra a `servidor.log.1`.
