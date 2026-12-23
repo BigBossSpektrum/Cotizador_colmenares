@@ -52,7 +52,7 @@ function formatCOP(value) {
   return `$${(Number(value) || 0).toLocaleString('es-CO')}`;
 }
 
-const LOGO_BASE64 = "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 500 150' width='500' height='150'%3E%3Cg transform='translate(10, 10)'%3E%3Cpath d='M 60 5 L 110 30 L 110 85 C 110 115 60 135 60 135 C 60 135 10 115 10 85 L 10 30 Z' stroke='%231C4773' stroke-width='8' stroke-linejoin='round' fill='none'/%3E%3Cpath d='M 30 35 L 55 35 M 30 50 L 45 50 M 30 65 L 40 65 M 30 80 L 50 80' stroke='%231C4773' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='55' cy='35' r='4' fill='%231C4773'/%3E%3Ccircle cx='45' cy='50' r='4' fill='%231C4773'/%3E%3Ccircle cx='40' cy='65' r='4' fill='%231C4773'/%3E%3Ccircle cx='50' cy='80' r='4' fill='%231C4773'/%3E%3Cpath d='M 90 40 L 75 55 M 90 55 L 80 65 M 90 70 L 70 90' stroke='%231C4773' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='75' cy='55' r='4' fill='%231C4773'/%3E%3Ccircle cx='80' cy='65' r='4' fill='%231C4773'/%3E%3Cpath d='M 35 65 L 60 90 L 95 45' stroke='%231C4773' stroke-width='12' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='60' cy='68' r='12' fill='%23F27521'/%3E%3Cpath d='M 54 68 L 58 72 L 66 64' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3Ctext x='145' y='92' font-family='Montserrat, sans-serif' font-weight='900' font-size='52' fill='%23F27521'%3EInRepair%3C/text%3E%3Ctext x='365' y='92' font-family='Montserrat, sans-serif' font-weight='900' font-size='52' fill='%231C4773'%3ETech%3C/text%3E%3C/svg%3E";
+const LOGO_BASE64 = "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 500 150' width='500' height='150'%3E%3Cg transform='translate(10, 10)'%3E%3Cpath d='M 60 5 L 110 30 L 110 85 C 110 115 60 135 60 135 C 60 135 10 115 10 85 L 10 30 Z' stroke='%231C4773' stroke-width='8' stroke-linejoin='round' fill='none'/%3E%3Cpath d='M 30 35 L 55 35 M 30 50 L 45 50 M 30 65 L 40 65 M 30 80 L 50 80' stroke='%231C4773' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='55' cy='35' r='4' fill='%231C4773'/%3E%3Ccircle cx='45' cy='50' r='4' fill='%231C4773'/%3E%3Ccircle cx='40' cy='65' r='4' fill='%231C4773'/%3E%3Ccircle cx='50' cy='80' r='4' fill='%231C4773'/%3E%3Cpath d='M 90 40 L 75 55 M 90 55 L 80 65 M 90 70 L 70 90' stroke='%231C4773' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='75' cy='55' r='4' fill='%231C4773'/%3E%3Ccircle cx='80' cy='65' r='4' fill='%231C4773'/%3E%3Cpath d='M 35 65 L 60 90 L 95 45' stroke='%231C4773' stroke-width='12' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='60' cy='68' r='12' fill='%23F27521'/%3E%3Cpath d='M 54 68 L 58 72 L 66 64' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3Ctext x='145' y='91' font-family='Montserrat, sans-serif' font-weight='900' font-size='48' textLength='342' lengthAdjust='spacingAndGlyphs'%3E%3Ctspan fill='%23F27521'%3EInRepair%3C/tspan%3E%3Ctspan fill='%231C4773'%3ETech%3C/tspan%3E%3C/text%3E%3C/svg%3E";
 
 // Navegadores sin soporte de dvh (Android/iOS antiguos): el alto visible real
 // sale de window.innerHeight, para que la barra de navegación inferior no
@@ -720,10 +720,10 @@ function renderOrders() {
 
     return `
       <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200 space-y-2">
-        <div class="flex justify-between items-start">
-          <div>
-            <div class="flex items-center gap-2">
-              <span class="font-black text-brandBlue text-sm">Orden #${o.displayId}</span>
+        <div class="flex justify-between items-start gap-2">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span class="font-black text-brandBlue text-sm whitespace-nowrap">Orden #${o.displayId}</span>
               <span class="text-[10px] ${badgeColor} border px-2 py-0.5 rounded-md font-bold">${o.status}</span>
             </div>
             <h4 class="font-extrabold text-slate-800 text-xs mt-0.5">${o.clientName}</h4>
@@ -731,8 +731,8 @@ function renderOrders() {
             <p class="text-[11px] text-slate-500"><i class="fa-solid fa-phone text-brandOrange mr-1"></i>${o.clientPhone}</p>
             ${o.quoteDisplayId ? `<p class="text-[10px] text-indigo-600 font-bold"><i class="fa-solid fa-file-signature mr-1"></i>Desde Cotización #${o.quoteDisplayId}</p>` : ''}
           </div>
-          <div class="text-right">
-            <span class="text-[10px] text-slate-400 block">${o.date}</span>
+          <div class="text-right shrink-0">
+            <span class="text-[10px] text-slate-400 block whitespace-nowrap">${o.date}</span>
             ${balance > 0
               ? `<span class="text-xs font-extrabold text-brandOrange block mt-1">Saldo: $${balance.toLocaleString('es-CO')}</span>`
               : `<span class="text-xs font-extrabold text-emerald-600 block mt-1"><i class="fa-solid fa-circle-check mr-1"></i>Pagado</span>`}
@@ -752,28 +752,28 @@ function renderOrders() {
         </div>
 
         <div class="flex gap-2 pt-1 items-center">
-          <select onchange="updateOrderStatus(${o.id}, this.value)" class="text-xs bg-slate-100 border border-slate-300 rounded-lg px-2 py-1 font-bold text-slate-700 focus:outline-none max-w-[42%]">
+          <select onchange="updateOrderStatus(${o.id}, this.value)" aria-label="Estado de la orden" class="flex-1 min-w-0 h-9 text-xs bg-slate-100 border border-slate-300 rounded-lg px-2 font-bold text-slate-700 focus:outline-none">
             ${statusOptionsHtml(o.status)}
           </select>
-          <button type="button" onclick='openPdfModalById(${o.id}, "order")' class="flex-1 bg-brandBlue text-white text-xs py-1 rounded-lg font-bold hover:bg-slate-800 transition flex items-center justify-center gap-1">
-            <i class="fa-solid fa-file-invoice"></i> Ver PDF / Enviar
-          </button>
-          <button type="button" onclick="openPaymentModal(${o.id})" class="bg-amber-500 text-white text-xs px-2.5 py-1 rounded-lg font-bold hover:bg-amber-600 transition" title="Registrar pago / ver pagos">
+          <button type="button" onclick="openPaymentModal(${o.id})" class="shrink-0 h-9 w-9 flex items-center justify-center bg-amber-500 text-white text-sm rounded-lg hover:bg-amber-600 transition" title="Registrar pago / ver pagos" aria-label="Pagos">
             <i class="fa-solid fa-hand-holding-dollar"></i>
           </button>
-          <button type="button" onclick="sendQuickWhatsAppReady(${o.id})" class="bg-emerald-600 text-white text-xs px-2.5 py-1 rounded-lg font-bold hover:bg-emerald-700 transition" title="Notificar ¡Equipo Listo! por WhatsApp">
+          <button type="button" onclick="sendQuickWhatsAppReady(${o.id})" class="shrink-0 h-9 w-9 flex items-center justify-center bg-emerald-600 text-white text-base rounded-lg hover:bg-emerald-700 transition" title="Notificar ¡Equipo Listo! por WhatsApp" aria-label="Avisar por WhatsApp">
             <i class="fa-brands fa-whatsapp"></i>
           </button>
-          <button type="button" onclick="deleteOrder(${o.id})" class="text-rose-500 hover:text-rose-700 px-1 py-1 text-xs font-bold" title="Eliminar Orden">
+          <button type="button" onclick="deleteOrder(${o.id})" class="shrink-0 h-9 w-9 flex items-center justify-center bg-rose-50 text-rose-600 border border-rose-200 text-sm rounded-lg hover:bg-rose-100 transition" title="Eliminar orden" aria-label="Eliminar orden #${o.displayId}">
             <i class="fa-solid fa-trash-can"></i>
           </button>
         </div>
 
-        <div class="flex gap-2">
-          <button type="button" onclick="openTrackingModal(${o.id})" class="flex-1 bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs py-1 rounded-lg font-bold hover:bg-indigo-100 transition flex items-center justify-center gap-1" title="Línea de tiempo, notas del técnico y enlace para el cliente">
-            <i class="fa-solid fa-route"></i> Seguimiento <span class="text-[10px] font-semibold text-indigo-400">(${(o.events || []).length})</span>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <button type="button" onclick='openPdfModalById(${o.id}, "order")' class="h-9 min-w-0 px-1 whitespace-nowrap bg-brandBlue text-white text-xs rounded-lg font-bold hover:bg-slate-800 transition flex items-center justify-center gap-1">
+            <i class="fa-solid fa-file-invoice"></i><span class="truncate">Ver PDF / Enviar</span>
           </button>
-          ${billingButtonHtml(o, balance)}
+          <button type="button" onclick="openTrackingModal(${o.id})" class="h-9 min-w-0 px-1 whitespace-nowrap bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs rounded-lg font-bold hover:bg-indigo-100 transition flex items-center justify-center gap-1" title="Línea de tiempo, notas del técnico y enlace para el cliente">
+            <i class="fa-solid fa-route"></i><span class="truncate">Seguimiento</span><span class="text-[10px] font-semibold text-indigo-400">(${(o.events || []).length})</span>
+          </button>
+          ${billingButtonHtml(o, balance, 'col-span-2 sm:col-span-1')}
         </div>
         ${lastNote ? `<p class="text-[10px] text-slate-500 truncate"><i class="fa-solid fa-comment-dots text-indigo-400 mr-1"></i>${lastNote.date}: ${escapeHtml(lastNote.note)}</p>` : ''}
       </div>
@@ -1037,16 +1037,16 @@ function renderClients() {
         ${c.notes ? `<p class="italic text-slate-500"><i class="fa-solid fa-note-sticky text-slate-400 w-4"></i>${escapeHtml(c.notes)}</p>` : ''}
       </div>
       <div class="flex gap-1.5 pt-1">
-        <button type="button" onclick="openClientHistory(${c.id})" class="flex-1 bg-brandBlue text-white py-1.5 rounded-lg font-bold hover:bg-slate-800 transition" title="Ver todas las órdenes y la cuenta de este cliente">
+        <button type="button" onclick="openClientHistory(${c.id})" class="flex-1 min-w-0 h-9 whitespace-nowrap px-1 bg-brandBlue text-white py-1.5 rounded-lg font-bold hover:bg-slate-800 transition" title="Ver todas las órdenes y la cuenta de este cliente">
           <i class="fa-solid fa-clock-rotate-left mr-1"></i>Historial
         </button>
-        <button type="button" onclick="startNewOrderForClient(${c.id})" class="flex-1 bg-brandOrange text-white py-1.5 rounded-lg font-bold hover:bg-orange-600 transition" title="Crear una orden con los datos de este cliente">
+        <button type="button" onclick="startNewOrderForClient(${c.id})" class="flex-1 min-w-0 h-9 whitespace-nowrap px-1 bg-brandOrange text-white py-1.5 rounded-lg font-bold hover:bg-orange-600 transition" title="Crear una orden con los datos de este cliente">
           <i class="fa-solid fa-square-plus mr-1"></i>Nueva orden
         </button>
-        <button type="button" onclick="editClient(${c.id})" class="bg-slate-200 text-slate-700 px-2.5 py-1 rounded-lg font-bold hover:bg-slate-300" title="Editar cliente">
+        <button type="button" onclick="editClient(${c.id})" class="shrink-0 h-9 w-9 bg-slate-200 text-slate-700 rounded-lg font-bold hover:bg-slate-300" title="Editar cliente" aria-label="Editar cliente">
           <i class="fa-solid fa-pen"></i>
         </button>
-        <button type="button" onclick="deleteClient(${c.id})" class="text-rose-500 hover:text-rose-700 px-1.5 py-1 font-bold" title="Eliminar cliente">
+        <button type="button" onclick="deleteClient(${c.id})" class="shrink-0 h-9 w-9 bg-rose-50 text-rose-600 border border-rose-200 rounded-lg font-bold hover:bg-rose-100" title="Eliminar cliente" aria-label="Eliminar cliente">
           <i class="fa-solid fa-trash-can"></i>
         </button>
       </div>
@@ -1272,16 +1272,16 @@ function renderClientHistory() {
             <div><p class="text-[10px] font-bold text-slate-500">Saldo</p><p class="text-xs font-extrabold ${bal > 0 ? 'text-orange-700' : 'text-emerald-700'}">${formatCOP(bal)}</p></div>
           </div>
           ${lastNote ? `<p class="text-[11px] font-semibold text-slate-600 border-t border-slate-100 pt-2">Último avance: ${escapeHtml(lastNote.note)}</p>` : ''}
-          <div class="flex gap-1.5">
-            <button type="button" onclick="openTrackingModal(${o.id})" class="flex-1 bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs py-1.5 rounded-lg font-bold hover:bg-indigo-100">
-              <i class="fa-solid fa-route mr-1"></i>Seguimiento
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            <button type="button" onclick="openTrackingModal(${o.id})" class="h-9 min-w-0 px-2 whitespace-nowrap bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs rounded-lg font-bold hover:bg-indigo-100 flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-route"></i><span class="truncate">Seguimiento</span>
             </button>
-            ${billingButtonHtml(o, bal)}
-            <button type="button" onclick='openPdfModalById(${o.id}, "order")' aria-label="Ver PDF de la orden" title="Ver PDF de la orden" class="bg-brandBlue text-white text-xs px-3 rounded-lg font-bold hover:bg-slate-800">
-              <i class="fa-solid fa-file-lines"></i>
+            <button type="button" onclick='openPdfModalById(${o.id}, "order")' title="Ver PDF de la orden" class="h-9 min-w-0 px-2 whitespace-nowrap bg-brandBlue text-white text-xs rounded-lg font-bold hover:bg-slate-800 flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-file-lines"></i><span class="truncate">Ver PDF</span>
             </button>
-            <button type="button" onclick="deleteOrder(${o.id})" aria-label="Eliminar orden #${o.displayId}" title="Eliminar orden" class="bg-rose-50 text-rose-600 border border-rose-200 text-xs px-3 rounded-lg font-bold hover:bg-rose-100">
-              <i class="fa-solid fa-trash-can"></i>
+            ${billingButtonHtml(o, bal, '', true)}
+            <button type="button" onclick="deleteOrder(${o.id})" aria-label="Eliminar orden #${o.displayId}" title="Eliminar orden" class="h-9 min-w-0 px-2 whitespace-nowrap bg-rose-50 text-rose-600 border border-rose-200 text-xs rounded-lg font-bold hover:bg-rose-100 flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-trash-can"></i><span class="truncate">Eliminar</span>
             </button>
           </div>
         </article>`;
@@ -1443,25 +1443,26 @@ function sendTrackingWhatsApp() {
 // Botón de facturación de cada orden según cómo va el pago:
 // pagada → Facturar (o ver su factura); con abonos y saldo → Actualización de pagos;
 // sin pagos → no hay documento que emitir todavía.
-function billingButtonHtml(o, balance) {
-  const base = 'flex-1 text-xs py-1 rounded-lg font-bold transition flex items-center justify-center gap-1 border';
+// Botón de factura de una orden. compact: etiqueta corta, para cuando el botón ocupa media fila.
+function billingButtonHtml(o, balance, extraClass = '', compact = false) {
+  const base = `${extraClass} h-9 min-w-0 px-2 whitespace-nowrap text-xs rounded-lg font-bold transition flex items-center justify-center gap-1.5 border`;
   if (o.invoice) {
     return `<button type="button" onclick="openInvoicePdfById(${o.invoice.id})" class="${base} bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100" title="Ver la factura de esta orden">
-      <i class="fa-solid fa-receipt"></i> Factura ${escapeHtml(o.invoice.display_number)}
+      <i class="fa-solid fa-receipt"></i><span class="truncate">Factura ${escapeHtml(o.invoice.display_number)}</span>
     </button>`;
   }
   if (balance <= 0) {
     return `<button type="button" onclick="openInvoiceModal(${o.id})" class="${base} bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100" title="Emitir la factura de esta orden">
-      <i class="fa-solid fa-receipt"></i> Facturar
+      <i class="fa-solid fa-receipt"></i><span class="truncate">Facturar</span>
     </button>`;
   }
   if ((o.payments || []).length > 0) {
     return `<button type="button" onclick="openStatementById(${o.id})" class="${base} bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100" title="La orden tiene saldo: se emite una actualización de pagos, no una factura">
-      <i class="fa-solid fa-file-invoice-dollar"></i> Actualización de pagos
+      <i class="fa-solid fa-file-invoice-dollar"></i><span class="truncate">${compact ? 'Act. de pagos' : 'Actualización de pagos'}</span>
     </button>`;
   }
   return `<button type="button" onclick="notify('Esta orden no tiene pagos. Registra un abono para emitir una actualización de pagos, o el pago completo para facturar.', 'info', 'Sin pagos registrados')" class="${base} bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed" title="Sin pagos registrados">
-    <i class="fa-solid fa-receipt"></i> Sin pagos
+    <i class="fa-solid fa-receipt"></i><span class="truncate">Sin pagos</span>
   </button>`;
 }
 
