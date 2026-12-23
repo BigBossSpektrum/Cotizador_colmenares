@@ -1299,7 +1299,13 @@ function startNewOrderFromHistory() {
 // --- SEGUIMIENTO: línea de tiempo de la reparación (cambios de estado y notas del técnico)
 // y enlace público para que el cliente consulte el estado de su equipo. ---
 
+// Enlace de seguimiento para el cliente: EN DESARROLLO. Mientras esté en false no se incluye
+// en ningún mensaje de WhatsApp (orden, equipo listo, actualización de pagos, PDF, estado)
+// y se oculta en la ventana de seguimiento. Para activarlo, cambiar a true.
+const CLIENT_TRACKING_LINK_ENABLED = false;
+
 function trackingUrl(order) {
+  if (!CLIENT_TRACKING_LINK_ENABLED) return '';
   if (!order || !order.trackingCode) return '';
   // En la app Android la página no la sirve Django: el enlace apunta al servidor configurado.
   const base = getServerBaseUrl() || window.location.origin;
@@ -1340,6 +1346,8 @@ function renderTrackingModal() {
   badge.innerText = order.status;
   document.getElementById('tracking-code').innerText = order.trackingCode || '--';
   document.getElementById('tracking-link').value = trackingUrl(order);
+  document.querySelectorAll('.tracking-link-only').forEach(el => el.classList.toggle('hidden', !CLIENT_TRACKING_LINK_ENABLED));
+  document.getElementById('tracking-link-disabled-note').classList.toggle('hidden', CLIENT_TRACKING_LINK_ENABLED);
 
   const list = document.getElementById('tracking-timeline');
   const events = [...(order.events || [])].reverse(); // lo más reciente arriba

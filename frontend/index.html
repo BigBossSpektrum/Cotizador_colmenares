@@ -815,17 +815,18 @@
       </div>
 
       <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-2.5 space-y-1.5">
-        <p class="text-[11px] font-bold text-indigo-900">Consulta del cliente • Código <span id="tracking-code" class="font-mono">--</span></p>
-        <input type="text" id="tracking-link" readonly class="w-full px-2 py-1.5 text-[11px] font-mono bg-white border border-indigo-200 rounded-lg text-slate-600">
+        <p class="tracking-link-only text-[11px] font-bold text-indigo-900">Consulta del cliente • Código <span id="tracking-code" class="font-mono">--</span></p>
+        <p id="tracking-link-disabled-note" class="hidden text-[11px] font-bold text-indigo-900">Avisar al cliente <span class="font-semibold text-indigo-700/70">(el enlace de seguimiento está en desarrollo y no se envía)</span></p>
+        <input type="text" id="tracking-link" readonly class="tracking-link-only w-full px-2 py-1.5 text-[11px] font-mono bg-white border border-indigo-200 rounded-lg text-slate-600">
         <div class="flex gap-2">
-          <button type="button" onclick="copyTrackingLink()" class="flex-1 bg-white text-indigo-700 border border-indigo-300 py-1.5 rounded-lg font-bold text-[11px] hover:bg-indigo-100">
+          <button type="button" onclick="copyTrackingLink()" class="tracking-link-only flex-1 bg-white text-indigo-700 border border-indigo-300 py-1.5 rounded-lg font-bold text-[11px] hover:bg-indigo-100">
             <i class="fa-solid fa-copy mr-1"></i> Copiar enlace
           </button>
           <button type="button" onclick="sendTrackingWhatsApp()" class="flex-1 bg-emerald-600 text-white py-1.5 rounded-lg font-bold text-[11px] hover:bg-emerald-700">
             <i class="fa-brands fa-whatsapp mr-1"></i> Enviar estado
           </button>
         </div>
-        <p class="text-[9px] text-indigo-700/70 italic">El cliente solo ve estados y notas públicas, sin documento, teléfono, claves ni IMEI. El enlace abre si su teléfono llega al servidor (misma red WiFi o servidor publicado en internet).</p>
+        <p class="tracking-link-only text-[9px] text-indigo-700/70 italic">El cliente solo ve estados y notas públicas, sin documento, teléfono, claves ni IMEI. El enlace abre si su teléfono llega al servidor (misma red WiFi o servidor publicado en internet).</p>
       </div>
 
       <div class="space-y-2 border-t border-slate-200 pt-3">
