@@ -384,9 +384,12 @@ class TrackingTests(APITestCase):
 
 
 class InvoiceTests(APITestCase):
-    def paid_order(self, **kwargs):
-        """Orden pagada en su totalidad: la única que se puede facturar."""
+    def paid_order(self, with_tax=False, **kwargs):
+        """Orden pagada en su totalidad: la única que se puede facturar. with_tax: con IVA
+        del 19% sumado a la orden y también pagado."""
         order = post_order(self.client, **kwargs)
+        if with_tax:
+            order = self.client.post(f"/api/orders/{order['id']}/tax/", {'tax_rate': '19'}, format='json').data
         balance = Decimal(order['balance'])
         if balance > 0:
             order = self.client.post(f"/api/orders/{order['id']}/payments/", {
@@ -437,11 +440,71 @@ class InvoiceTests(APITestCase):
         self.assertEqual(order['invoice']['display_number'], 'FV-0001')
 
     def test_emit_invoice_with_iva(self):
-        order = self.paid_order()
+        order = self.paid_order(with_tax=True)
         response = self.emit(order['id'], tax_rate='19')
+        self.assertEqual(response.status_code, 201)
         self.assertEqual(Decimal(response.data['subtotal']), Decimal('100000'))
         self.assertEqual(Decimal(response.data['tax_amount']), Decimal('19000'))
         self.assertEqual(Decimal(response.data['total']), Decimal('119000'))
+        # Lo facturado coincide con lo pagado: sin saldo y sin diferencia.
+        self.assertEqual(Decimal(response.data['order_amount_paid']), Decimal('119000'))
+        self.assertEqual(Decimal(response.data['order_balance']), Decimal('0'))
+
+    def test_iva_cannot_be_invoiced_on_an_order_paid_without_iva(self):
+        # El caso de FV-0001: orden de $100.000 pagada, factura con IVA de $119.000.
+        order = self.paid_order()
+        response = self.emit(order['id'], tax_rate='19')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('no tiene IVA', str(response.data))
+        self.assertEqual(Invoice.objects.count(), 0)
+
+    def test_adding_iva_raises_the_balance_until_it_is_paid(self):
+        order = self.paid_order()
+        order = self.client.post(f"/api/orders/{order['id']}/tax/", {'tax_rate': '19'}, format='json').data
+        self.assertEqual(Decimal(order['tax_amount']), Decimal('19000'))
+        self.assertEqual(Decimal(order['total_due']), Decimal('119000'))
+        self.assertEqual(Decimal(order['balance']), Decimal('19000'))
+        self.assertIn('saldo pendiente de $19.000', str(self.emit(order['id'], tax_rate='19').data))
+
+        self.client.post(f"/api/orders/{order['id']}/payments/", {'amount': '19000', 'method': 'Efectivo'}, format='json')
+        self.assertEqual(self.emit(order['id'], tax_rate='19').status_code, 201)
+
+    def test_order_with_iva_needs_an_invoice_with_iva(self):
+        order = self.paid_order(with_tax=True)
+        response = self.emit(order['id'], tax_rate='0')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('mismo IVA', str(response.data))
+
+    def test_invoice_cannot_exceed_what_was_paid(self):
+        order = self.paid_order()
+        response = self.emit(order['id'], items=[{'description': 'Pantalla', 'quantity': 1, 'unit_price': '150000'}])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('supera lo pagado', str(response.data))
+
+    def test_iva_rules(self):
+        order = self.paid_order(with_tax=True)
+        url = f"/api/orders/{order['id']}/tax/"
+        self.assertEqual(self.client.post(url, {'tax_rate': '16'}, format='json').status_code, 400)
+        # Ya pagó $119.000: quitar el IVA dejaría un pago sobrante.
+        response = self.client.post(url, {'tax_rate': '0'}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('pago sobrante', str(response.data))
+        # Con factura vigente el IVA no se cambia.
+        self.emit(order['id'], tax_rate='19')
+        response = self.client.post(url, {'tax_rate': '0'}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('Anúlala', str(response.data))
+        # El IVA no se cambia por PATCH (se saltaría las validaciones).
+        self.client.patch(f"/api/orders/{order['id']}/", {'tax_rate': '0'}, format='json')
+        self.assertEqual(ServiceOrder.objects.get(pk=order['id']).tax_rate, Decimal('19'))
+
+    def test_stats_and_csv_include_iva(self):
+        self.paid_order(with_tax=True)
+        stats = self.client.get('/api/stats/').data
+        self.assertEqual(Decimal(str(stats['total_billed'])), Decimal('119000'))
+        csv_text = self.client.get('/api/export/csv/').content.decode('utf-8')
+        self.assertIn('Total con IVA', csv_text)
+        self.assertIn('119000', csv_text)
 
     def test_rejects_other_tax_rates_and_bad_items(self):
         order = self.paid_order()
@@ -497,10 +560,10 @@ class InvoiceTests(APITestCase):
         self.assertIsNone(response.data['order_balance'])
 
     def test_backup_roundtrip_keeps_invoices(self):
-        order = self.paid_order()
+        order = self.paid_order(with_tax=True)
         first = self.emit(order['id'], tax_rate='19').data
         self.client.post(f"/api/invoices/{first['id']}/annul/")
-        self.emit(order['id'])
+        self.emit(order['id'], tax_rate='19')
         backup = json.loads(self.client.get('/api/backup/export/').content)
 
         upload = SimpleUploadedFile('b.json', json.dumps(backup).encode(), content_type='application/json')
@@ -513,6 +576,8 @@ class InvoiceTests(APITestCase):
         )
         self.assertEqual(Invoice.objects.get(number=1).items.count(), 2)
         self.assertEqual(Invoice.objects.get(number=1).total, Decimal('119000'))
+        self.assertEqual(restored.tax_rate, Decimal('19'))
+        self.assertEqual(restored.balance, Decimal('0'))
 
 
 class ClientHistoryTests(APITestCase):

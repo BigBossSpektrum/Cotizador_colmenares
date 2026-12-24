@@ -122,6 +122,8 @@ class OrderSerializer(serializers.ModelSerializer):
     display_id = serializers.ReadOnlyField()
     amount_paid = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     balance = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    tax_amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    total_due = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     quote_display_id = serializers.SerializerMethodField()
     invoice = serializers.SerializerMethodField()
 
@@ -129,11 +131,12 @@ class OrderSerializer(serializers.ModelSerializer):
         model = ServiceOrder
         fields = [
             'id', 'display_id', 'client_id', 'client_name', 'client_document', 'client_phone',
-            'created_at', 'cost_total', 'amount_paid', 'balance', 'status',
+            'created_at', 'cost_total', 'tax_rate', 'tax_amount', 'total_due', 'amount_paid', 'balance', 'status',
             'signature', 'devices', 'payments', 'quote_display_id',
             'tracking_code', 'events', 'invoice',
         ]
-        read_only_fields = ['id', 'client_id', 'created_at', 'tracking_code']
+        # El IVA se cambia solo con la acción /tax/, que valida pagos y facturas.
+        read_only_fields = ['id', 'client_id', 'created_at', 'tracking_code', 'tax_rate']
 
     def get_invoice(self, order):
         # Factura vigente (no anulada) de la orden. Se filtra en Python para aprovechar el prefetch.

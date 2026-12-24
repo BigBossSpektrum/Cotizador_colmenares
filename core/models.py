@@ -1,5 +1,5 @@
 import secrets
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import models
 from django.utils import timezone
@@ -75,6 +75,9 @@ class ServiceOrder(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     cost_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    # IVA que se suma encima del presupuesto (0 o 19). Con IVA, el cliente debe pagar
+    # cost_total + IVA antes de facturar.
+    tax_rate = models.DecimalField(max_digits=5, decimal_places=2, default=0)
 
     status = models.CharField(max_length=30, choices=ORDER_STATUS_CHOICES, default='Recibido')
     signature = models.ImageField(upload_to='signatures/%Y/%m/', blank=True, null=True)
@@ -103,8 +106,17 @@ class ServiceOrder(models.Model):
         return sum((p.amount for p in self.payments.all()), Decimal('0'))
 
     @property
+    def tax_amount(self):
+        return (self.cost_total * self.tax_rate / 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+    @property
+    def total_due(self):
+        # Lo que debe pagar el cliente: presupuesto más IVA.
+        return self.cost_total + self.tax_amount
+
+    @property
     def balance(self):
-        return self.cost_total - self.amount_paid
+        return self.total_due - self.amount_paid
 
     def __str__(self):
         return f"Orden #{self.display_id} - {self.client_name}"

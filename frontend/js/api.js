@@ -76,6 +76,10 @@ function fetchInvoiceApi(invoiceId) {
   return apiFetch(`/api/invoices/${invoiceId}/`);
 }
 
+function setOrderTaxApi(orderId, taxRate) {
+  return apiFetch(`/api/orders/${orderId}/tax/`, { method: 'POST', body: { tax_rate: taxRate } });
+}
+
 function createInvoiceApi(payload) {
   return apiFetch('/api/invoices/', { method: 'POST', body: payload });
 }

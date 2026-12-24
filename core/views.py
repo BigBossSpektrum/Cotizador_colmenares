@@ -87,6 +87,14 @@ class OrderViewSet(viewsets.ModelViewSet):
 
 
     @action(detail=True, methods=['post'])
+    def tax(self, request, pk=None):
+        """Suma (19) o quita (0) el IVA de la orden. Devuelve la orden actualizada."""
+        with transaction.atomic():
+            order = ServiceOrder.objects.select_for_update().get(pk=self.get_object().pk)
+            services.set_order_tax(order, request.data)
+        return Response(self.get_serializer(self.get_object()).data)
+
+    @action(detail=True, methods=['post'])
     def events(self, request, pk=None):
         """Agrega una nota de seguimiento o un cambio de estado con nota. Devuelve la orden actualizada."""
         services.add_order_event(self.get_object(), request.data)

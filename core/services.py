@@ -207,7 +207,7 @@ def tracking_payload(order):
             {'category': d.category, 'brand': d.brand, 'model': d.model}
             for d in order.devices.all()
         ],
-        'cost_total': order.cost_total,
+        'cost_total': order.total_due,
         'balance': order.balance,
         'events': [
             {
@@ -282,11 +282,27 @@ def create_invoice_from_request(data):
     tax_rate = _money(data.get('tax_rate'), 'tax_rate')
     if tax_rate not in INVOICE_TAX_RATES:
         raise ValidationError({'tax_rate': 'El IVA debe ser 0% o 19%.'})
+    # El IVA se suma encima del precio, así que primero tiene que estar en la orden y pagado.
+    if tax_rate != order.tax_rate:
+        if tax_rate > 0:
+            raise ValidationError({'tax_rate': (
+                f'La orden #{order.display_id} no tiene IVA. Súmalo a la orden y registra el pago '
+                'del IVA antes de facturar con IVA.'
+            )})
+        raise ValidationError({'tax_rate': (
+            f'La orden #{order.display_id} tiene IVA del {order.tax_rate:.0f}%: la factura debe llevar el mismo IVA.'
+        )})
 
     items = _invoice_items(data.get('items') or [])
     cents = Decimal('0.01')
     subtotal = sum((qty * price for _, qty, price in items), Decimal('0')).quantize(cents)
     tax_amount = (subtotal * tax_rate / 100).quantize(cents, rounding=ROUND_HALF_UP)
+    # No se factura más de lo que el cliente pagó.
+    if subtotal + tax_amount > order.amount_paid:
+        raise ValidationError({'items': (
+            _cop(f'El total de la factura (${subtotal + tax_amount:,.0f}) supera lo pagado en la orden ')
+            + _cop(f'(${order.amount_paid:,.0f}).')
+        )})
 
     client = find_client(order.client_document, order.client_phone)
     last = Invoice.objects.order_by('-number').values_list('number', flat=True).first() or 0
@@ -310,6 +326,34 @@ def create_invoice_from_request(data):
         for desc, qty, price in items
     ])
     return invoice
+
+
+def _cop(text):
+    # 1,234,567 -> 1.234.567 (formato colombiano)
+    return text.replace(',', '.')
+
+
+def set_order_tax(order, data):
+    """Suma o quita el IVA de una orden. Con IVA, el saldo sube y el cliente debe pagarlo
+    antes de facturar."""
+    tax_rate = _money(data.get('tax_rate'), 'tax_rate')
+    if tax_rate not in INVOICE_TAX_RATES:
+        raise ValidationError({'tax_rate': 'El IVA debe ser 0% o 19%.'})
+    active = order.invoices.filter(status='Emitida').first()
+    if active:
+        raise ValidationError({'tax_rate': (
+            f'La orden #{order.display_id} ya tiene la factura {active.display_number}. '
+            'Anúlala para cambiar el IVA.'
+        )})
+    new_total = order.cost_total + (order.cost_total * tax_rate / 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    if order.amount_paid > new_total:
+        raise ValidationError({'tax_rate': _cop(
+            f'El cliente ya pagó ${order.amount_paid:,.0f}, más que el total sin IVA (${new_total:,.0f}). '
+            'Elimina el pago sobrante antes de quitar el IVA.'
+        )})
+    order.tax_rate = tax_rate
+    order.save(update_fields=['tax_rate'])
+    return order
 
 
 def annul_invoice(invoice):
@@ -377,7 +421,7 @@ def compute_stats(date_range):
     # un saldo pagado hoy de una orden del mes pasado suma en "hoy".
     payments = _filter_by_range(Payment.objects.all(), date_range)
 
-    total_billed = sum(o.cost_total for o in orders)
+    total_billed = sum(o.total_due for o in orders)
     total_collected = sum(p.amount for p in payments)
     # Lo que aún deben las órdenes del periodo, con todos sus pagos a la fecha.
     total_pending_money = sum(o.balance for o in orders)
@@ -401,7 +445,7 @@ def export_orders_csv():
     response.write('﻿')
 
     writer = csv.writer(response, delimiter=';')
-    writer.writerow(['ID Orden', 'Fecha', 'Cliente', 'Documento', 'Telefono', 'Presupuesto Total', 'Pagado', 'Saldo', 'Estado'])
+    writer.writerow(['ID Orden', 'Fecha', 'Cliente', 'Documento', 'Telefono', 'Presupuesto', 'IVA', 'Total con IVA', 'Pagado', 'Saldo', 'Estado'])
 
     for order in ServiceOrder.objects.prefetch_related('payments'):
         writer.writerow([
@@ -411,6 +455,8 @@ def export_orders_csv():
             order.client_document,
             order.client_phone,
             order.cost_total,
+            order.tax_amount,
+            order.total_due,
             order.amount_paid,
             order.balance,
             order.status,
@@ -455,6 +501,7 @@ def restore_backup_json(payload):
             client_document=order_data.get('client_document', 'N/A'),
             client_phone=order_data.get('client_phone', ''),
             cost_total=order_data.get('cost_total', 0),
+            tax_rate=order_data.get('tax_rate') or 0,
             status=order_data.get('status', 'Recibido'),
             # Se conserva el código para que los enlaces de seguimiento ya enviados sigan funcionando.
             tracking_code=order_data.get('tracking_code') or None,

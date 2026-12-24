@@ -129,7 +129,12 @@ function normalizeOrder(o) {
     clientName: o.client_name,
     clientDoc: o.client_document,
     clientPhone: o.client_phone,
-    costTotal: parseFloat(o.cost_total) || 0,
+    // costTotal es lo que debe pagar el cliente (presupuesto + IVA), así todos los saldos
+    // de la interfaz incluyen el IVA. costBase es el presupuesto sin IVA.
+    costTotal: parseFloat(o.total_due ?? o.cost_total) || 0,
+    costBase: parseFloat(o.cost_total) || 0,
+    taxRate: parseFloat(o.tax_rate) || 0,
+    taxAmount: parseFloat(o.tax_amount) || 0,
     // Total pagado (abono inicial + pagos posteriores). Conserva el nombre original
     // para que los cálculos de saldo de la UI no cambien.
     costAdvance: parseFloat(o.amount_paid) || 0,
@@ -1484,6 +1489,92 @@ function openStatementById(orderId) {
   if (order) openPdfModal(order, 'statement');
 }
 
+// --- IVA DE LA ORDEN: se suma ENCIMA del presupuesto. Con IVA, el cliente debe pagar
+// presupuesto + IVA antes de facturar. Lo valida el servidor (acción /tax/ de la orden). ---
+
+// Filas de presupuesto para los PDF de la orden: con IVA se desglosa.
+function orderTotalRowsHtml(item) {
+  if (!item.taxAmount) {
+    return `<div class="flex justify-between"><span>Presupuesto Total Acordado:</span><span class="font-bold text-brandBlue">${formatCOP(item.costTotal)} COP</span></div>`;
+  }
+  return `
+    <div class="flex justify-between"><span>Presupuesto Acordado:</span><span class="font-bold text-slate-700">${formatCOP(item.costBase)} COP</span></div>
+    <div class="flex justify-between"><span>IVA (${item.taxRate}%):</span><span class="font-bold text-slate-700">${formatCOP(item.taxAmount)} COP</span></div>
+    <div class="flex justify-between border-t border-slate-100 pt-1"><span class="font-bold">Total con IVA:</span><span class="font-bold text-brandBlue">${formatCOP(item.costTotal)} COP</span></div>`;
+}
+
+// Lo mismo para los mensajes de WhatsApp.
+function orderTotalLines(item, label) {
+  if (!item.taxAmount) return `💵 *${label}:* ${formatCOP(item.costTotal)} COP\n`;
+  return `💵 *${label}:* ${formatCOP(item.costBase)} COP\n` +
+         `🧾 *IVA (${item.taxRate}%):* ${formatCOP(item.taxAmount)} COP\n` +
+         `💵 *Total con IVA:* ${formatCOP(item.costTotal)} COP\n`;
+}
+
+function renderPaymentTaxRow(order) {
+  const row = document.getElementById('payment-tax-row');
+  if (!row) return;
+  if (order.invoice) {
+    row.innerHTML = order.taxAmount > 0
+      ? `Incluye IVA (${order.taxRate}%): ${formatCOP(order.taxAmount)} • facturada`
+      : 'Sin IVA • facturada';
+    return;
+  }
+  row.innerHTML = order.taxAmount > 0
+    ? `Incluye IVA (${order.taxRate}%): ${formatCOP(order.taxAmount)} • <button type="button" onclick="setOrderTax(${order.id}, 0)" class="font-bold text-rose-600 underline">Quitar IVA</button>`
+    : `Sin IVA • <button type="button" onclick="setOrderTax(${order.id}, 19)" class="font-bold text-brandBlue underline">Sumar IVA (19%)</button>`;
+}
+
+function renderInvoiceTaxNotice(order) {
+  const box = document.getElementById('invoice-tax-notice');
+  if (!box) return;
+  if (order.taxRate > 0) {
+    box.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-600 mr-1"></i>La orden incluye IVA (${order.taxRate}%) de ${formatCOP(order.taxAmount)}, ya pagado.`;
+    return;
+  }
+  const tax = Math.round(order.costBase * 19) / 100;
+  box.innerHTML = `
+    <span>Factura sin IVA. Para facturar con IVA (19%), el cliente debe pagar ${formatCOP(tax)} más.</span>
+    <button type="button" onclick="setOrderTax(${order.id}, 19)" class="block mt-1.5 font-bold text-brandBlue underline">Sumar IVA a la orden</button>`;
+}
+
+async function setOrderTax(orderId, rate) {
+  const order = orders.find(o => o.id === orderId);
+  if (!order) return;
+  const tax = Math.round(order.costBase * 19) / 100;
+  const ok = await confirmDialog(rate > 0
+    ? {
+      title: 'Sumar IVA a la orden',
+      html: `<p style="margin:0">Se suma el IVA (19%) de <strong>${formatCOP(tax)}</strong> al presupuesto de ${formatCOP(order.costBase)}.</p>`
+        + `<p style="margin:8px 0 0">El total queda en <strong>${formatCOP(order.costBase + tax)}</strong> y el cliente debe pagar el IVA antes de facturar.</p>`,
+      confirmText: 'Sumar IVA',
+    }
+    : {
+      title: 'Quitar IVA de la orden',
+      text: `El total vuelve a ${formatCOP(order.costBase)}.`,
+      confirmText: 'Quitar IVA',
+      danger: true,
+    });
+  if (!ok) return;
+  try {
+    await setOrderTaxApi(orderId, rate);
+    await refreshOrders();
+    const updated = orders.find(o => o.id === orderId);
+    if (activePaymentOrderId === orderId) renderPaymentModal();
+    if (activeInvoiceOrderId === orderId) {
+      closeInvoiceModal();
+      const balance = (updated.costTotal || 0) - (updated.costAdvance || 0);
+      if (balance > 0) {
+        notify(`La orden #${updated.displayId} ahora tiene un saldo de ${formatCOP(balance)} COP por el IVA. Registra el pago y luego emite la factura.`, 'info', 'IVA sumado');
+      }
+    } else {
+      toast(rate > 0 ? 'IVA sumado a la orden' : 'IVA quitado de la orden');
+    }
+  } catch (err) {
+    notifyError(`No se pudo cambiar el IVA: ${err.message}`);
+  }
+}
+
 function openInvoiceModal(orderId) {
   const order = orders.find(o => o.id === orderId);
   if (!order) return;
@@ -1495,7 +1586,11 @@ function openInvoiceModal(orderId) {
   activeInvoiceOrderId = orderId;
   invoiceItemCounter = 0;
   document.getElementById('invoice-items-container').innerHTML = '';
-  document.getElementById('invoice-tax-rate').value = '0';
+  // El IVA de la factura es el de la orden: se suma en Pagos o con el botón de abajo.
+  const taxSelect = document.getElementById('invoice-tax-rate');
+  taxSelect.value = String(order.taxRate > 0 ? 19 : 0);
+  taxSelect.disabled = true;
+  renderInvoiceTaxNotice(order);
   document.getElementById('invoice-notes').value = '';
   document.getElementById('invoice-order-label').innerText = `Orden #${order.displayId} - ${order.clientName}`;
 
@@ -1505,10 +1600,12 @@ function openInvoiceModal(orderId) {
     quote.items.forEach(it => addInvoiceItemBlock(it.desc, it.qty, it.price));
   } else {
     const devices = (order.devices || []).map(d => `${d.brand} ${d.model}`.trim()).join(', ');
-    addInvoiceItemBlock(`Servicio técnico${devices ? ` - ${devices}` : ''}`, 1, order.costTotal || 0);
+    addInvoiceItemBlock(`Servicio técnico${devices ? ` - ${devices}` : ''}`, 1, order.costBase || 0);
   }
   document.getElementById('invoice-order-total-hint').innerText =
-    `Presupuesto de la orden: ${formatCOP(order.costTotal)} COP • Pagado: ${formatCOP(order.costAdvance)} COP`;
+    order.taxAmount > 0
+      ? `Presupuesto: ${formatCOP(order.costBase)} + IVA ${formatCOP(order.taxAmount)} = ${formatCOP(order.costTotal)} COP • Pagado: ${formatCOP(order.costAdvance)} COP`
+      : `Presupuesto de la orden: ${formatCOP(order.costTotal)} COP • Pagado: ${formatCOP(order.costAdvance)} COP`;
   recalcInvoiceTotals();
   document.getElementById('invoice-modal').classList.remove('hidden');
 }
@@ -1688,6 +1785,7 @@ function renderPaymentModal() {
 
   document.getElementById('payment-order-label').innerText = `Orden #${order.displayId} - ${order.clientName}`;
   document.getElementById('payment-total').innerText = `$${order.costTotal.toLocaleString('es-CO')}`;
+  renderPaymentTaxRow(order);
   document.getElementById('payment-paid').innerText = `$${order.costAdvance.toLocaleString('es-CO')}`;
   document.getElementById('payment-balance').innerText = `$${balance.toLocaleString('es-CO')}`;
 
@@ -1888,10 +1986,7 @@ function openPdfModal(item, type = 'order') {
 
     const balance = (item.costTotal || 0) - (item.costAdvance || 0);
     financialBreakdown.innerHTML = `
-      <div class="flex justify-between">
-        <span>Presupuesto Total Acordado:</span>
-        <span class="font-bold text-brandBlue">$${(item.costTotal || 0).toLocaleString('es-CO')} COP</span>
-      </div>
+      ${orderTotalRowsHtml(item)}
       ${(item.payments || []).map(p => `
         <div class="flex justify-between text-emerald-600 text-[10px]">
           <span>${p.note || 'Pago'} (${p.method}) - ${p.date}:</span>
@@ -1942,10 +2037,7 @@ function openPdfModal(item, type = 'order') {
     `;
 
     financialBreakdown.innerHTML = `
-      <div class="flex justify-between">
-        <span>Presupuesto Total Acordado:</span>
-        <span class="font-bold text-brandBlue">${formatCOP(item.costTotal)} COP</span>
-      </div>
+      ${orderTotalRowsHtml(item)}
       ${(item.payments || []).map(p => `
         <div class="flex justify-between text-emerald-600 text-[10px]">
           <span>${escapeHtml(p.note || 'Pago')} (${escapeHtml(p.method)}) - ${p.date}:</span>
@@ -2103,7 +2195,7 @@ function buildWhatsAppText() {
           `*Doc/NIT:* ${activeItemForModal.clientDoc || 'N/A'}\n\n` +
           `📱 *Equipos Ingresados:*\n` +
           (activeItemForModal.devices || []).map(d => `- [${d.category}] ${d.brand} ${d.model}\n  *Falla:* ${d.issue}`).join('\n') + `\n\n` +
-          `💵 *Presupuesto Total:* $${(activeItemForModal.costTotal || 0).toLocaleString('es-CO')} COP\n` +
+          orderTotalLines(activeItemForModal, 'Presupuesto Total') +
           `📥 *Pagado:* $${(activeItemForModal.costAdvance || 0).toLocaleString('es-CO')} COP\n` +
           `💰 *Saldo Pendiente:* $${balance.toLocaleString('es-CO')} COP\n\n` +
           trackingLine(activeItemForModal) +
@@ -2118,7 +2210,7 @@ function buildWhatsAppText() {
           `*Estado del equipo:* ${o.status}\n\n` +
           `📋 *Pagos recibidos:*\n` +
           (o.payments || []).map(p => `- ${p.date}: ${formatCOP(p.amount)} COP (${p.method})`).join('\n') + `\n\n` +
-          `💵 *Presupuesto total:* ${formatCOP(o.costTotal)} COP\n` +
+          orderTotalLines(o, 'Presupuesto total') +
           `📥 *Total abonado:* ${formatCOP(o.costAdvance)} COP\n` +
           `💰 *Saldo pendiente:* ${formatCOP(balance)} COP\n\n` +
           `La factura se emite al completar el pago.\n` +
