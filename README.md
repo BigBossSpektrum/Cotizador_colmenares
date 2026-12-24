@@ -118,7 +118,7 @@ Al abrirse, la app busca el servidor sola (la IP guardada y, en el emulador, el 
 
 Cada vez que cambies algo en `frontend/`, ejecuta de nuevo `npx cap sync android` antes de compilar.
 
-Plugins: `@capacitor/filesystem` y `@capacitor/share` permiten que **Enviar PDF por WhatsApp** guarde el PDF en la caché de la app y lo adjunte desde el menú de compartir del teléfono. Un APK compilado antes de agregarlos envía el comprobante como texto.
+Plugins: `@capacitor/filesystem` y `@capacitor/share` permiten que **Enviar PDF por WhatsApp** guarde el PDF en la caché de la app y lo adjunte desde el menú de compartir del teléfono, junto con el mensaje completo (orden, pagos, factura o cotización). Un APK compilado antes de agregarlos envía solo el mensaje, sin el PDF.
 
 ## API
 

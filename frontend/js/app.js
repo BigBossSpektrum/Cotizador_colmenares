@@ -48,6 +48,11 @@ function formatDateTime(iso) {
   return d.toLocaleDateString('es-CO') + ' ' + d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
 }
 
+// Marca y modelo con un espacio entre ellos (antes salían pegados: "Apple12").
+function deviceName(d) {
+  return [d.brand, d.model].map(v => (v || '').trim()).filter(Boolean).join(' ');
+}
+
 function formatCOP(value) {
   return `$${(Number(value) || 0).toLocaleString('es-CO')}`;
 }
@@ -743,7 +748,7 @@ function renderOrders() {
           ${(o.devices || []).map(d => `
             <div class="text-[11px]">
               <div class="flex justify-between font-bold text-slate-700">
-                <span><i class="fa-solid fa-mobile-screen text-brandBlue mr-1"></i>[${d.category || 'Equipo'}] ${d.brand}${d.model}</span>
+                <span><i class="fa-solid fa-mobile-screen text-brandBlue mr-1"></i>[${d.category || 'Equipo'}] ${deviceName(d)}</span>
                 <span class="text-slate-500 truncate max-w-[120px]">${d.issue}</span>
               </div>
               <p class="text-[10px] text-slate-500">Accesorios: ${d.accessories || 'Ninguno'}</p>
@@ -801,15 +806,15 @@ function sendQuickWhatsAppReady(orderId) {
   const msg = `*¡Hola ${o.clientName}!* 🎉\n` +
         `Te informamos que tu equipo ingresado en *InRepair Tech* ya se encuentra *¡LISTO Y REPARADO!* 🛠️✨\n\n` +
         `📋 *Orden #:* ${o.displayId}\n` +
-        `🪪 *Doc/NIT:* ${o.clientDoc || 'N/A'}\n` +
-        `📱 *Equipo:* ${(o.devices || []).map(d => `${d.brand}${d.model}`).join(', ')}\n` +
+        `🆔 *Doc/NIT:* ${o.clientDoc || 'N/A'}\n` +
+        `📱 *Equipo:* ${(o.devices || []).map(deviceName).join(', ')}\n` +
         `💵 *Saldo a Cancelar:* $${balance.toLocaleString('es-CO')} COP\n\n` +
         trackingLine(o) +
         `Puedes pasar a retirarlo en nuestra sede:\n` +
         `📍 Cra 15 # 78-33 Unilago lc 2-254 Almacolor, Bogotá.\n\n` +
         `¡Te esperamos! PBX/WhatsApp: 350 576 5007`;
 
-  window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+  window.open(whatsAppUrl(cleanPhone, msg), '_blank');
 }
 
 function renderQuotes() {
@@ -1442,7 +1447,7 @@ function sendTrackingWhatsApp() {
         (lastPublic ? `📝 *Novedad:* ${lastPublic.note}\n` : '') + `\n` +
         trackingLine(o) +
         `📞 PBX/WhatsApp: 350 576 5007`;
-  window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+  window.open(whatsAppUrl(cleanPhone, msg), '_blank');
 }
 
 // --- FACTURAS: se emiten desde una orden. El servidor numera (FV-0001, ...) y calcula
@@ -2072,11 +2077,17 @@ function contactName(item) {
   return (client && client.name) || item.clientName || '';
 }
 
-// Teléfono en el formato de wa.me (Colombia: 57 + 10 dígitos).
+// Teléfono en el formato de WhatsApp (Colombia: 57 + 10 dígitos).
 function whatsAppPhone(rawPhone) {
   let phone = (rawPhone || '').replace(/\D/g, '');
   if (phone.length === 10) phone = '57' + phone;
   return phone;
+}
+
+// Enlace al chat con el mensaje ya escrito. Se usa api.whatsapp.com/send y no wa.me:
+// wa.me redirige y en esa redirección los emojis pueden llegar dañados (se ven como �).
+function whatsAppUrl(phone, text) {
+  return `https://api.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(text)}`;
 }
 
 // Mensaje completo en texto del documento abierto. Se usa cuando no se puede adjuntar el PDF
@@ -2086,7 +2097,7 @@ function buildWhatsAppText() {
 
   if (activeModalType === 'order') {
     const balance = (activeItemForModal.costTotal || 0) - (activeItemForModal.costAdvance || 0);
-    msg = `*InRepair Tech - Comprobante de Recepción* 🛠️️\n` +
+    msg = `*InRepair Tech - Comprobante de Recepción* 🛠️\n` +
           `*Orden de Servicio #:* ${activeItemForModal.displayId}\n` +
           `*Cliente:* ${activeItemForModal.clientName}\n` +
           `*Doc/NIT:* ${activeItemForModal.clientDoc || 'N/A'}\n\n` +
@@ -2172,22 +2183,6 @@ function downloadPDF() {
   html2pdf().set(pdfOptions()).from(element).save();
 }
 
-// Texto corto que acompaña al PDF en WhatsApp: el detalle va en el documento.
-function whatsAppCaption() {
-  const item = activeItemForModal;
-  const label = (PDF_DOC_NAMES[activeModalType] || { label: 'Documento' }).label;
-  const number = activeModalType === 'invoice' ? item.displayId : `#${item.displayId}`;
-  const lines = [`*InRepair Tech* - ${label} ${number}`, `Hola ${contactName(item)}, te enviamos el documento en PDF.`];
-  if (activeModalType === 'order' || activeModalType === 'statement') {
-    const balance = (item.costTotal || 0) - (item.costAdvance || 0);
-    lines.push(balance > 0 ? `Saldo pendiente: ${formatCOP(balance)} COP` : 'Orden pagada en su totalidad.');
-    const tracking = trackingUrl(item);
-    if (tracking) lines.push(`Sigue tu reparación: ${tracking}`);
-  }
-  lines.push('PBX/WhatsApp 350 576 5007');
-  return lines.join('\n');
-}
-
 function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -2220,7 +2215,8 @@ async function sharePdfInCapacitor(blob, filename, caption) {
   await Share.share({ title: filename, text: caption, files: [saved.uri], dialogTitle: 'Enviar por WhatsApp' });
 }
 
-// Envía el documento abierto como PDF. Un enlace de WhatsApp solo lleva texto, así que:
+// Envía el documento abierto como PDF junto con el mensaje completo de siempre
+// (buildWhatsAppText). Un enlace de WhatsApp solo lleva texto, así que:
 // 1) Si el navegador puede compartir archivos, abre su menú con el PDF adjunto (se elige WhatsApp).
 // 2) Si no (por ejemplo, un teléfono que entra por http://IP), descarga el PDF y abre el chat
 //    del cliente para adjuntarlo con el clip.
@@ -2228,14 +2224,14 @@ async function sendWhatsAppMessage() {
   if (!activeItemForModal) return;
   const element = document.getElementById('printable-area');
   const phone = whatsAppPhone(contactPhone(activeItemForModal));
-  const caption = whatsAppCaption();
+  const caption = buildWhatsAppText();
   const filename = pdfFilename();
   const canUsePlugins = isRunningInCapacitor()
     && window.Capacitor?.Plugins?.Filesystem && window.Capacitor?.Plugins?.Share;
 
   // App Android sin plugins: no puede guardar ni adjuntar archivos; se envía el texto como antes.
   if (isRunningInCapacitor() && !canUsePlugins) {
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(buildWhatsAppText())}`, '_blank');
+    window.open(whatsAppUrl(phone, buildWhatsAppText()), '_blank');
     return;
   }
 
@@ -2278,7 +2274,7 @@ async function sendWhatsAppMessage() {
   }
 
   downloadBlob(blob, filename);
-  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(caption)}`, '_blank');
+  window.open(whatsAppUrl(phone, caption), '_blank');
 }
 
 function exportToCSV() {
