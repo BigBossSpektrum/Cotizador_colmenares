@@ -1469,6 +1469,11 @@ function billingButtonHtml(o, balance, extraClass = '', compact = false) {
       <i class="fa-solid fa-receipt"></i><span class="truncate">Factura ${escapeHtml(o.invoice.display_number)}</span>
     </button>`;
   }
+  if (balance <= 0 && clientDebtOrders(o).length > 0) {
+    return `<button type="button" onclick="openInvoiceModal(${o.id})" class="${base} bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100" title="El cliente debe en otra orden: se factura cuando esté al día">
+      <i class="fa-solid fa-triangle-exclamation"></i><span class="truncate">${compact ? 'Cliente debe' : 'Cliente con deuda'}</span>
+    </button>`;
+  }
   if (balance <= 0) {
     return `<button type="button" onclick="openInvoiceModal(${o.id})" class="${base} bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100" title="Emitir la factura de esta orden">
       <i class="fa-solid fa-receipt"></i><span class="truncate">Facturar</span>
@@ -1575,12 +1580,24 @@ async function setOrderTax(orderId, rate) {
   }
 }
 
+// Otras órdenes del mismo cliente que todavía deben: mientras haya alguna no se le factura.
+function clientDebtOrders(order) {
+  if (!order.clientId) return [];
+  return orders.filter(x => x.clientId === order.clientId && x.id !== order.id && (x.costTotal || 0) - (x.costAdvance || 0) > 0);
+}
+
 function openInvoiceModal(orderId) {
   const order = orders.find(o => o.id === orderId);
   if (!order) return;
   const balance = (order.costTotal || 0) - (order.costAdvance || 0);
   if (balance > 0) {
     notify(`La orden #${order.displayId} tiene un saldo pendiente de ${formatCOP(balance)} COP. Solo se factura cuando esté pagada en su totalidad.`, 'warning', 'Saldo pendiente');
+    return;
+  }
+  const owing = clientDebtOrders(order);
+  if (owing.length > 0) {
+    const list = owing.map(x => `#${x.displayId} (${formatCOP(x.costTotal - x.costAdvance)})`).join(', ');
+    notify(`${order.clientName} tiene saldo pendiente en ${owing.length === 1 ? 'la orden' : 'las órdenes'} ${list}. Solo se factura cuando el cliente esté al día.`, 'warning', 'Cliente con deuda');
     return;
   }
   activeInvoiceOrderId = orderId;

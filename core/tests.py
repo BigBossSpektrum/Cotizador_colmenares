@@ -424,6 +424,22 @@ class InvoiceTests(APITestCase):
             'order_id': order_id, 'tax_rate': tax_rate, 'items': items, **extra,
         }, format='json')
 
+    def test_client_with_debt_in_another_order_cannot_be_invoiced(self):
+        owing = post_order(self.client, phone='3001112222', advance='40000')  # debe $60.000
+        paid = self.paid_order(phone='3001112222')
+        response = self.emit(paid['id'])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(f"la orden #{owing['display_id']} ($60.000)", str(response.data))
+        self.assertIn('al día', str(response.data))
+
+        # Otro cliente no se ve afectado.
+        other = self.paid_order(phone='3009990000')
+        self.assertEqual(self.emit(other['id']).status_code, 201)
+
+        # Al pagar la deuda ya se puede facturar.
+        self.client.post(f"/api/orders/{owing['id']}/payments/", {'amount': '60000', 'method': 'Efectivo'}, format='json')
+        self.assertEqual(self.emit(paid['id']).status_code, 201)
+
     def test_emit_invoice_without_tax(self):
         order = self.paid_order(advance='30000')
         response = self.emit(order['id'])

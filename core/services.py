@@ -273,6 +273,19 @@ def create_invoice_from_request(data):
             ),
         })
 
+    # Tampoco se factura a un cliente que debe en otra de sus órdenes: primero se pone al día.
+    if order.client_id:
+        owing = [
+            o for o in ServiceOrder.objects.filter(client_id=order.client_id).exclude(pk=order.pk).prefetch_related('payments')
+            if o.balance > 0
+        ]
+        if owing:
+            detail = ', '.join(_cop(f'#{o.display_id} (${o.balance:,.0f})') for o in sorted(owing, key=lambda o: o.id))
+            raise ValidationError({'order_id': (
+                f'El cliente tiene saldo pendiente en {"la orden" if len(owing) == 1 else "las órdenes"} {detail}. '
+                'Solo se factura cuando el cliente esté al día.'
+            )})
+
     active = order.invoices.filter(status='Emitida').first()
     if active:
         raise ValidationError({
