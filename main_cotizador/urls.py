@@ -3,6 +3,7 @@ URL configuration for main_cotizador project.
 """
 from django.conf import settings
 from django.contrib import admin
+from django.contrib.staticfiles.views import serve as serve_static
 from django.urls import include, path
 from django.views.static import serve
 
@@ -21,6 +22,10 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include('core.urls')),
     path('media/<path:path>', serve, {'document_root': settings.MEDIA_ROOT}),
+    # CSS, JS e íconos del panel /admin/ (Jazzmin) directo desde los paquetes instalados,
+    # sin collectstatic. runserver ya los servía; con Waitress el admin salía sin estilos.
+    # insecure=True lo permite aunque DEBUG sea False: el servidor solo vive en la LAN.
+    path('static/<path:path>', serve_static, {'insecure': True}),
 
     # Sirve el frontend estático (frontend/) a cualquier navegador de la LAN.
     # El mismo directorio es el webDir del proyecto Capacitor para el APK.

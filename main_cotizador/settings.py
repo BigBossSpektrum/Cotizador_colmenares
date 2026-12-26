@@ -33,6 +33,8 @@ ALLOWED_HOSTS = ['*']
 # Application definition
 
 INSTALLED_APPS = [
+    # Tema del panel /admin/: debe ir antes de django.contrib.admin para reemplazar sus plantillas.
+    'jazzmin',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -127,7 +129,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/5.2/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = 'es'
 
 TIME_ZONE = 'UTC'
 
@@ -140,6 +142,51 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+
+# Panel de administración (/admin/) con Jazzmin. Todos sus archivos (CSS, íconos) vienen
+# dentro del paquete, así que funciona sin internet en la LAN del taller.
+JAZZMIN_SETTINGS = {
+    'site_title': 'InRepair Admin',
+    'site_header': 'InRepair Tech',
+    'site_brand': 'InRepair Tech',
+    'site_logo': 'core/img/logo.svg',
+    'welcome_sign': 'Panel de administración del taller',
+    'copyright': 'InRepair Tech',
+    'search_model': ['core.ServiceOrder', 'core.Client'],
+    'topmenu_links': [
+        {'name': 'Inicio', 'url': 'admin:index', 'permissions': ['auth.view_user']},
+        {'name': 'Abrir la app', 'url': '/', 'new_window': True},
+    ],
+    'order_with_respect_to': [
+        'core', 'core.ServiceOrder', 'core.Client', 'core.Quote', 'core.Invoice',
+        'core.Payment', 'core.OrderEvent', 'core.Device', 'auth',
+    ],
+    'icons': {
+        'auth': 'fas fa-users-cog',
+        'auth.user': 'fas fa-user',
+        'auth.Group': 'fas fa-users',
+        'core.Client': 'fas fa-address-book',
+        'core.ServiceOrder': 'fas fa-screwdriver-wrench',
+        'core.Device': 'fas fa-mobile-screen',
+        'core.Quote': 'fas fa-file-signature',
+        'core.Invoice': 'fas fa-file-invoice-dollar',
+        'core.Payment': 'fas fa-money-bill-wave',
+        'core.OrderEvent': 'fas fa-clock-rotate-left',
+    },
+    'dashboard_counts': ['core.ServiceOrder', 'core.Client', 'core.Quote', 'core.Invoice'],
+    'related_modal_active': True,
+    'changeform_format': 'horizontal_tabs',
+}
+
+# Los formularios relacionados de Jazzmin (related_modal_active) se abren en un iframe del propio admin.
+X_FRAME_OPTIONS = 'SAMEORIGIN'
+
+JAZZMIN_UI_TWEAKS = {
+    'primary': '#1C4773',
+    'navbar_fixed': True,
+    'actions_sticky_top': True,
+    'message_toasts': True,
+}
 
 # Media: fotos de equipos y firmas digitales.
 MEDIA_URL = '/media/'

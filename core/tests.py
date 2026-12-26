@@ -755,3 +755,72 @@ class SchemaRepairTests(TransactionTestCase):
 
         self.assertEqual(pending_migrations(), [])
         self.assertEqual(repair_missing_schema(), ([], []))
+
+
+class AdminPanelTests(APITestCase):
+    """El panel /admin/ (Jazzmin) carga, tiene sus estilos y deja anular facturas."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        self.admin_user = User.objects.create_superuser('admin', 'admin@example.com', 'clave-segura-123')
+        self.client.force_login(self.admin_user)
+        self.order = ServiceOrder.objects.create(client_name='Ana', client_phone='3001234567', cost_total=100000)
+        Payment.objects.create(order=self.order, amount=100000)
+        self.invoice = Invoice.objects.create(number=1, order=self.order, client_name='Ana', total=100000)
+
+    def test_admin_pages_load(self):
+        urls = ['/admin/']
+        for model in ('client', 'serviceorder', 'payment', 'orderevent', 'device', 'quote', 'invoice'):
+            urls += [f'/admin/core/{model}/']
+        urls += [
+            f'/admin/core/serviceorder/{self.order.id}/change/',
+            f'/admin/core/invoice/{self.invoice.id}/change/',
+            '/admin/core/serviceorder/add/',
+            '/admin/core/client/add/',
+        ]
+        for url in urls:
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+
+    def test_login_page_loads(self):
+        self.client.logout()
+        response = self.client.get('/admin/login/')
+        self.assertContains(response, 'Panel de administración del taller')
+
+    def test_admin_uses_jazzmin_and_spanish(self):
+        response = self.client.get('/admin/')
+        self.assertContains(response, 'jazzmin')
+        self.assertContains(response, 'Órdenes de servicio')
+
+    def test_static_files_are_served(self):
+        # Con Waitress no hay runserver que sirva /static/: lo hace urls.py.
+        for url in ('/static/core/img/logo.svg', '/static/admin/css/base.css'):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+
+    def test_invoices_are_read_only_but_can_be_annulled(self):
+        self.assertEqual(self.client.get('/admin/core/invoice/add/').status_code, 403)
+        response = self.client.post('/admin/core/invoice/', {
+            'action': 'annul_selected', '_selected_action': [self.invoice.id],
+        }, follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, 'Anulada')
+        self.assertIsNotNone(self.invoice.annulled_at)
+
+        # Anularla de nuevo avisa en vez de fallar.
+        response = self.client.post('/admin/core/invoice/', {
+            'action': 'annul_selected', '_selected_action': [self.invoice.id],
+        }, follow=True)
+        self.assertContains(response, 'ya está anulada')
+
+    def test_deleting_order_from_admin_resets_its_quote(self):
+        quote = Quote.objects.create(client_name='Ana', client_phone='3001234567', order=self.order, approved_at=timezone.now())
+        response = self.client.post('/admin/core/serviceorder/', {
+            'action': 'delete_selected', '_selected_action': [self.order.id], 'post': 'yes',
+        }, follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(ServiceOrder.objects.filter(id=self.order.id).exists())
+        quote.refresh_from_db()
+        self.assertIsNone(quote.order)
+        self.assertIsNone(quote.approved_at)

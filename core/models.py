@@ -55,6 +55,10 @@ class Client(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    class Meta:
+        verbose_name = 'cliente'
+        verbose_name_plural = 'clientes'
+
     def __str__(self):
         return self.name
 
@@ -87,6 +91,8 @@ class ServiceOrder(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        verbose_name = 'orden de servicio'
+        verbose_name_plural = 'órdenes de servicio'
 
     def save(self, *args, **kwargs):
         if not self.tracking_code:
@@ -133,6 +139,8 @@ class Payment(models.Model):
 
     class Meta:
         ordering = ['created_at', 'id']
+        verbose_name = 'pago'
+        verbose_name_plural = 'pagos'
 
     def __str__(self):
         return f"Pago ${self.amount} - Orden #{self.order.display_id}"
@@ -154,6 +162,8 @@ class OrderEvent(models.Model):
 
     class Meta:
         ordering = ['created_at', 'id']
+        verbose_name = 'evento de orden'
+        verbose_name_plural = 'historial de órdenes'
 
     def __str__(self):
         return f"{self.get_kind_display()} - Orden #{self.order.display_id}"
@@ -170,6 +180,10 @@ class Device(models.Model):
     accessories = models.CharField(max_length=500, blank=True, default='Ninguno (Solo equipo)')
     reported_issue = models.TextField()
 
+    class Meta:
+        verbose_name = 'equipo'
+        verbose_name_plural = 'equipos'
+
     def __str__(self):
         return f"{self.brand} {self.model}"
 
@@ -178,6 +192,10 @@ class DevicePhoto(models.Model):
     device = models.ForeignKey(Device, related_name='photos', on_delete=models.CASCADE)
     image = models.ImageField(upload_to='device_photos/%Y/%m/')
     uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'foto de equipo'
+        verbose_name_plural = 'fotos de equipos'
 
 
 class Quote(models.Model):
@@ -203,6 +221,8 @@ class Quote(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        verbose_name = 'cotización'
+        verbose_name_plural = 'cotizaciones'
 
     @property
     def display_id(self):
@@ -217,6 +237,10 @@ class QuoteItem(models.Model):
     description = models.CharField(max_length=255)
     quantity = models.PositiveIntegerField(default=1)
     unit_price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+
+    class Meta:
+        verbose_name = 'ítem de cotización'
+        verbose_name_plural = 'ítems de cotización'
 
     @property
     def line_total(self):
@@ -252,6 +276,8 @@ class Invoice(models.Model):
 
     class Meta:
         ordering = ['-number']
+        verbose_name = 'factura'
+        verbose_name_plural = 'facturas'
 
     @property
     def display_number(self):
@@ -266,6 +292,10 @@ class InvoiceItem(models.Model):
     description = models.CharField(max_length=255)
     quantity = models.PositiveIntegerField(default=1)
     unit_price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+
+    class Meta:
+        verbose_name = 'ítem de factura'
+        verbose_name_plural = 'ítems de factura'
 
     @property
     def line_total(self):

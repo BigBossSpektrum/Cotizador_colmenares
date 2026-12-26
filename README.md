@@ -103,7 +103,17 @@ La carpeta `scripts/` trae accesos de doble clic que ejecutan el servidor con [W
 - El log se guarda en `logs\servidor.log`. Cuando pasa de 5 MB se renombra a `servidor.log.1`.
 - Para otro puerto, ejecuta el `.ps1` directamente, por ejemplo: `powershell -ExecutionPolicy Bypass -File scripts\iniciar_servidor.ps1 -Puerto 9000`.
 
-Con Waitress, el panel `/admin/` funciona pero se ve sin estilos, porque Django solo sirve esos archivos con `runserver`. La app, la API y las fotos no se ven afectadas.
+## Panel de administración
+
+En `http://<ip-del-servidor>:8000/admin/` hay un panel (tema Jazzmin) para revisar y corregir órdenes, clientes, pagos, cotizaciones y facturas. Para entrar se necesita un usuario administrador:
+
+```bash
+python manage.py createsuperuser
+```
+
+- Funciona igual con `runserver` y con Waitress, y sin internet: los estilos e íconos vienen dentro del paquete.
+- Las facturas se ven en solo lectura; lo único que se puede hacer con ellas es anularlas (acción *Anular las facturas seleccionadas*).
+- El buscador de arriba busca órdenes y clientes; el enlace *Abrir la app* vuelve al cotizador.
 
 ## App Android
 
